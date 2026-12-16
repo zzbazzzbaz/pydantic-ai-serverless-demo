@@ -1,0 +1,21 @@
+# `fastapi-serverless-fullstack` Skill 打磨备忘
+
+记录练习过程中发现的、后续可以补充或明确写入 `fastapi-serverless-fullstack` 规范的要点。
+
+---
+
+## 1. 数据库 Session 与 `NullPool`（`backend-patterns.md`）
+
+- **必须明确说明为什么不能省略 `poolclass=NullPool`**：
+  - `create_async_engine` **默认会启用连接池**（`AsyncAdaptedQueuePool`，默认 `pool_size=5, max_overflow=10`），**不传 `poolclass` 并不是禁用连接池**。
+  - Serverless（FC 3.0）必须**显式传入 `poolclass=NullPool`** 才能真正关闭连接池：每次开事务时建立连接，事务结束关闭 Session 时立即断开物理连接，避免容器冻结产生半开僵尸连接，以及多实例并发扩容打爆数据库 `max_connections`。
+- **说明 `async_sessionmaker` 与 `expire_on_commit=False`**：
+  - `async_sessionmaker` 是异步 Session 工厂；`expire_on_commit=False` 用于避免提交后访问 ORM 对象属性时触发隐式同步懒加载（异步模式下会直接抛 `MissingGreenlet`）。
+
+## 2. `app/schemas/` 的定位边界（`project-structure.md`）
+
+- 明确 `schemas/` 不仅是 API 层的请求/响应 DTO，而是**横切基础层**：
+  - API 层的入参/出参 DTO；
+  - `infra/clients/` 的外部接口响应模型；
+  - `services/` 与 Agent 内部跨层流转的结构化数据契约（如工具返回值、Agent `output_type`、HITL 交互结构）。
+- 唯一边界约束：`schemas/` 只放纯 Pydantic 模型，不反向 import `api/`、`services/`、`infra/`、`db/`。
