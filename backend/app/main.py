@@ -3,13 +3,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import conversations, health
 from app.api.errors import register_error_handlers
-from app.core.config import get_settings
 
 app = FastAPI(title="Socratic Teaching Agent Demo")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=get_settings().cors_origins,
+    allow_origins=["http://localhost:5173"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
