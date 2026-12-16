@@ -12,6 +12,7 @@ dependencies = [
     "pydantic-ai-slim[openai,ui,logfire]>=2.68.0",
     "e2b>=2.50.0",
     "e2b-code-interpreter>=2.10.0",
+    "pydantic-ai-harness>=0.81.0",
 ]
 
 [dependency-groups]

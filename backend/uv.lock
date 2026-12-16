@@ -1884,6 +1884,20 @@ email = [
 ]
 
 [[package]]
+name = "pydantic-ai-harness"
+version = "0.81.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "genai-prices" },
+    { name = "httpx2" },
+    { name = "pydantic-ai-slim" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7a/59/b0dcc0bff0579ad9c6a709f4e77c99e9070ac56fce56ec31e7e878c8c86e/pydantic_ai_harness-0.81.0.tar.gz", hash = "sha256:900302acceb5e540fd045470c004449c0597df86546d9c25e456461fb3ec3abc", size = 2341610, upload-time = "2026-12-11T20:50:54.936Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ed/46/5d08e8b8cb4cce6d19d24b0cad18059336fa2a8f2b2dee9d44afe12ca709/pydantic_ai_harness-0.81.0-py3-none-any.whl", hash = "sha256:00e5a1fff445a175524c8e6983e7ffd4813ea7b6e17c0953d5775f7c6a57565a", size = 2791398, upload-time = "2026-12-11T20:50:40.124Z" },
+]
+
+[[package]]
 name = "pydantic-ai-slim"
 version = "2.81.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2448,6 +2462,7 @@ dependencies = [
     { name = "e2b-code-interpreter" },
     { name = "fastapi", extra = ["standard"] },
     { name = "httpx" },
+    { name = "pydantic-ai-harness" },
     { name = "pydantic-ai-slim", extra = ["logfire", "openai", "ui"] },
     { name = "pydantic-settings" },
     { name = "sqlalchemy", extra = ["asyncio"] },
@@ -2472,6 +2487,7 @@ requires-dist = [
     { name = "e2b-code-interpreter", specifier = ">=2.10.0" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.120.0" },
     { name = "httpx", specifier = ">=0.28.0" },
+    { name = "pydantic-ai-harness", specifier = ">=0.81.0" },
     { name = "pydantic-ai-slim", extras = ["openai", "ui", "logfire"], specifier = ">=2.68.0" },
     { name = "pydantic-settings", specifier = ">=2.10.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.0" },
