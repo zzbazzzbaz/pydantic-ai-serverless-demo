@@ -2,39 +2,49 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response, status
 
-from app.api.deps import ConversationServiceDep
+from app.api.deps import ConversationServiceDep, CurrentUserDep
 from app.schemas.conversations import (
     ConversationCreate,
     ConversationDetail,
     ConversationSummary,
 )
 
-router = APIRouter(prefix="/api/conversations", tags=["conversations"])
+router = APIRouter(prefix="/api/projects/{project_id}/conversations", tags=["conversations"])
 
 
 @router.get("")
-async def list_conversations(service: ConversationServiceDep) -> list[ConversationSummary]:
-    items = await service.list_conversations()
-    return [ConversationSummary.model_validate(item) for item in items]
+async def list_conversations(
+    project_id: UUID, current_user: CurrentUserDep, service: ConversationServiceDep
+) -> list[ConversationSummary]:
+    return await service.list_conversations(current_user.id, project_id)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_conversation(
-    payload: ConversationCreate, service: ConversationServiceDep
+    project_id: UUID,
+    payload: ConversationCreate,
+    current_user: CurrentUserDep,
+    service: ConversationServiceDep,
 ) -> ConversationSummary:
-    item = await service.create_conversation(payload.title)
-    return ConversationSummary.model_validate(item)
+    return await service.create_conversation(current_user.id, project_id, payload.title)
 
 
 @router.get("/{conversation_id}")
 async def get_conversation(
-    conversation_id: UUID, service: ConversationServiceDep
+    project_id: UUID,
+    conversation_id: str,
+    current_user: CurrentUserDep,
+    service: ConversationServiceDep,
 ) -> ConversationDetail:
-    item = await service.get_conversation(conversation_id)
-    return ConversationDetail.model_validate(item)
+    return await service.get_conversation(current_user.id, project_id, conversation_id)
 
 
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_conversation(conversation_id: UUID, service: ConversationServiceDep) -> Response:
-    await service.delete_conversation(conversation_id)
+async def delete_conversation(
+    project_id: UUID,
+    conversation_id: str,
+    current_user: CurrentUserDep,
+    service: ConversationServiceDep,
+) -> Response:
+    await service.delete_conversation(current_user.id, project_id, conversation_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

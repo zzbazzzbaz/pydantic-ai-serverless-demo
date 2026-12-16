@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     )
 
     database_url: str
+    jwt_secret_key: str
 
 
 @lru_cache

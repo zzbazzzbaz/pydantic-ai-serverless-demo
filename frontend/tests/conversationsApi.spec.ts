@@ -1,16 +1,38 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createConversation, listConversations } from '@/api/conversations'
+import { createProject, listProjects } from '@/api/projects'
 
-describe('conversations api', () => {
+describe('projects and conversations api', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('lists conversations', async () => {
+  it('lists and creates projects', async () => {
+    const project = {
+      id: '11111111-1111-1111-1111-111111111111',
+      name: 'TCP 实验室',
+      sandbox_id: null,
+      created_at: '2026-12-16T00:00:00Z',
+      updated_at: '2026-12-16T00:00:00Z',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify([project]), { status: 200 })),
+    )
+    await expect(listProjects()).resolves.toEqual([project])
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(project), { status: 201 })),
+    )
+    await expect(createProject('TCP 实验室')).resolves.toEqual(project)
+  })
+
+  it('lists and creates conversations scoped to a project', async () => {
+    const projectId = '11111111-1111-1111-1111-111111111111'
     const payload = [
       {
-        id: '11111111-1111-1111-1111-111111111111',
+        id: 'conv-1',
+        project_id: projectId,
         title: 'TCP 滑动窗口',
-        sandbox_id: null,
-        created_at: '2026-12-16T00:00:00Z',
         updated_at: '2026-12-16T00:00:00Z',
       },
     ]
@@ -18,21 +40,12 @@ describe('conversations api', () => {
       'fetch',
       vi.fn(async () => new Response(JSON.stringify(payload), { status: 200 })),
     )
-    await expect(listConversations()).resolves.toEqual(payload)
-  })
+    await expect(listConversations(projectId)).resolves.toEqual(payload)
 
-  it('creates conversation', async () => {
-    const payload = {
-      id: '22222222-2222-2222-2222-222222222222',
-      title: '新对话',
-      sandbox_id: null,
-      created_at: '2026-12-16T00:00:00Z',
-      updated_at: '2026-12-16T00:00:00Z',
-    }
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(JSON.stringify(payload), { status: 201 })),
+      vi.fn(async () => new Response(JSON.stringify(payload[0]), { status: 201 })),
     )
-    await expect(createConversation()).resolves.toEqual(payload)
+    await expect(createConversation(projectId, 'TCP 滑动窗口')).resolves.toEqual(payload[0])
   })
 })

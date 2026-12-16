@@ -1,4 +1,5 @@
 const baseUrl = import.meta.env.VITE_API_BASE_URL
+const TOKEN_STORAGE_KEY = 'socratic_demo_token'
 
 export class ApiError extends Error {
   readonly status: number
@@ -13,10 +14,26 @@ export function getApiBaseUrl(): string {
   return baseUrl
 }
 
+export function getStoredToken(): string | null {
+  return localStorage.getItem(TOKEN_STORAGE_KEY)
+}
+
+export function setStoredToken(token: string | null): void {
+  if (token) {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token)
+  } else {
+    localStorage.removeItem(TOKEN_STORAGE_KEY)
+  }
+}
+
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (!headers.has('Content-Type') && init.body) {
     headers.set('Content-Type', 'application/json')
+  }
+  const token = getStoredToken()
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`)
   }
 
   const response = await fetch(`${baseUrl}${path}`, { ...init, headers })

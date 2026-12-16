@@ -5,10 +5,14 @@ from app.services.exceptions import (
     ConflictError,
     DomainError,
     ExternalServiceError,
+    ForbiddenError,
     NotFoundError,
+    UnauthorizedError,
 )
 
 STATUS_BY_ERROR: dict[type[DomainError], int] = {
+    UnauthorizedError: status.HTTP_401_UNAUTHORIZED,
+    ForbiddenError: status.HTTP_403_FORBIDDEN,
     NotFoundError: status.HTTP_404_NOT_FOUND,
     ConflictError: status.HTTP_409_CONFLICT,
     ExternalServiceError: status.HTTP_502_BAD_GATEWAY,

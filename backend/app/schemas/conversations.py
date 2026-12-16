@@ -1,8 +1,7 @@
 from datetime import datetime
 from typing import Any
-from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 
 class ConversationCreate(BaseModel):
@@ -10,14 +9,11 @@ class ConversationCreate(BaseModel):
 
 
 class ConversationSummary(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
+    id: str
+    project_id: str
     title: str
-    sandbox_id: str | None
-    created_at: datetime
     updated_at: datetime
 
 
 class ConversationDetail(ConversationSummary):
-    ui_messages_json: list[dict[str, Any]]
+    ui_messages: list[dict[str, Any]]
