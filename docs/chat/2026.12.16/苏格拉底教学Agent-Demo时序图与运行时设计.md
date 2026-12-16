@@ -12,7 +12,7 @@
 | **苏格拉底追问** | `Agent("deepseek:deepseek-chat", instructions=..., deps_type=...)` | `Agent` 为进程级无状态单例，懒加载缓存；每次请求注入新的 `Deps` |
 | **HITL 出题验证** | Pydantic AI 原生 **Deferred Tool**（`ExternalToolset` / `CallDeferred`）+ 前端 `chat.addToolOutput(...)` | **出题即结束本次 HTTP 流**，挂起状态落库 PG，FC 实例可立即释放/缩容；学生作答后触发下一次请求续跑 |
 | **云端代码/Shell 沙盒** | 阿里云 Agent Sandbox（E2B 兼容 SDK，`template="code-interpreter-v1"`） | 在 PG `conversations` 表持久化 `sandbox_id`，跨多轮复用同一沙盒实例；过期则自动重建 |
-| **Run 正常执行护航** | PG 会话租约锁（TTL）+ `StepPersistenceCapability` + `CancellationToken` + `repair_dangling_tool_calls` | 修复悬空工具调用时**放行合法挂起的 HITL 工具**，仅修复异常中断的后端工具 |
+| **Run 正常执行护航** | PG 会话租约锁（TTL）+ `pydantic-ai-harness` 原生 `StepPersistence`（`PostgresStepStore`）+ `CancellationToken` | 步骤快照、操作日志与工具副作用账本由 `StepPersistence` 自动落库 PG；取消/异常中断由 `pydantic-ai` 2.81+ 原生 `state='interrupted'` 自动修复，无需手写悬空工具修复 |
 | **可观测性** | `logfire.configure()` + `logfire.instrument_pydantic_ai()` + `logfire.instrument_fastapi(app)` | 每次 SSE 流结束在 `finally` 中显式调用 `logfire.force_flush()`，防止 FC 冻结容器丢失 Span |
 
 ---
@@ -43,8 +43,7 @@ sequenceDiagram
         PG-->>FC: 锁获取成功 (run_id)
         FC->>PG: 2. 读取 conversations.messages & sandbox_id
         PG-->>FC: 历史 ModelMessage[] + sandbox_id (可为空)
-        FC->>FC: 3. repair_dangling_tool_calls (仅修复异常中断工具)
-        FC->>PG: 4. 乐观落库本轮 UserPrompt
+        FC->>PG: 3. 乐观落库本轮 UserPrompt
 
         FC->>Agent: adapter.run_stream(message_history, deps, usage_limits=25, cancel_token)
         Agent->>Logfire: 记录 LLM Request Span (Step 0)
@@ -54,14 +53,14 @@ sequenceDiagram
         Agent->>Sandbox: Tool: write_and_run_python("tcp_window.py", code)
         Note right of Sandbox: 若无 sandbox_id 则 Sandbox.create(template="code-interpreter-v1")<br/>已有则 Sandbox.connect(sandbox_id) 并续期
         Sandbox-->>Agent: stdout / stderr / exit_code
-        Agent->>PG: StepPersistenceCapability.before_model_request 增量落库 Step 1
+        Agent->>PG: StepPersistence (PostgresStepStore) 自动落库 Step 1 快照与事件日志
         Agent-->>FC: SSE: tool-input-available & tool-output-available
         FC-->>Vue: 流式渲染「沙盒执行卡片」
 
         %% 也可以链式执行 shell
         Agent->>Sandbox: Tool: run_shell("python3 -m pytest / ls -la ...")
         Sandbox-->>Agent: stdout / exit_code
-        Agent->>PG: StepPersistenceCapability 增量落库 Step 2
+        Agent->>PG: StepPersistence (PostgresStepStore) 自动落库 Step 2 快照与事件日志
 
         %% 苏格拉底讲解 + HITL 出题
         Agent->>Logfire: 记录 LLM Request Span (Step 2)
@@ -105,12 +104,12 @@ sequenceDiagram
 
 ---
 
-# 三、时序图 2：Run 护航流程（并发冲突 / 主动停止 / FC 异常中断自愈）
+## 三、时序图 2：Run 护航流程（并发冲突 / 主动停止 / FC 异常强杀恢复）
 
-> [!IMPORTANT]
-> **实战避坑点**：当你同时实现「**中断自愈（`repair_dangling_tool_calls`）**」和「**HITL 延迟工具（`CallDeferred`）**」时，历史里未配对的 `ToolCallPart` 有两种完全不同的来源：
-> 1. 后端工具（如 `run_shell`、`run_python`）执行到一半 FC 超时或崩溃 → **必须补 `ToolReturnPart(outcome="interrupted")`**；
-> 2. HITL 工具（如 `ask_understanding_quiz`）合法挂起等待学生提交 → **绝不能误修**，要留给下一次请求的 `DeferredToolResults` 来配对！
+> [!NOTE]
+> **无需手写 `repair_dangling_tool_calls`**：
+> 1. 取消 / 异常 / 超预算中断时，`pydantic-ai` 2.81+ 自动给未完成消息标上 `state='interrupted'`，下次运行时由框架原生 `_repair_interrupted_tail` 自动补齐（且原生区分合法挂起的 HITL `DeferredToolResults`）；
+> 2. FC `SIGKILL` 强杀时，由于 `conversations.messages_json` 仅在 `on_complete` / `on_cancel` 落库，且 `StepPersistence` 只在工具结算边界拍快照，主会话历史不会被半截工具调用污染，租约过期后直接抢锁即可继续。
 
 ```mermaid
 sequenceDiagram
@@ -134,20 +133,18 @@ sequenceDiagram
         Note over Vue,Agent: 场景 2：用户点击「停止生成」（优雅取消）
         Vue->>FC: 客户端中断 SSE 或调用 POST /api/conversations/{id}/cancel
         FC->>FC: cancel_token.cancel()
-        FC->>Agent: Pydantic AI 捕获 CancellationToken 中止循环
+        FC->>Agent: Pydantic AI 捕获 CancellationToken 中止循环 (标记 state='interrupted')
         Agent-->>FC: 触发 on_cancel(RunCancelled) 回调
         FC->>PG: 落库 cancelled.all_messages() + 释放租约锁
-        FC-->>Vue: 结束流（保留已生成的半截回复）
+        FC-->>Vue: 结束流（保留已生成的半截回复，下次运行由框架自动修复中断尾）
     end
 
-    %% 场景 3：FC 超时 / OOM 强杀后的下次自愈
+    %% 场景 3：FC 超时 / OOM 强杀后的下次恢复
     rect rgb(245, 243, 255)
-        Note over Vue,PG: 场景 3：上一次 Run 在执行 run_shell 时被 FC 强杀，下一次请求自动自愈
+        Note over Vue,PG: 场景 3：上一次 Run 被 FC SIGKILL 强杀，下一次请求自动恢复
         Vue->>FC: POST /api/chat (用户发 "继续")
-        FC->>PG: 租约已过 TTL，成功抢占新锁 + 读取历史 messages
-        FC->>FC: 扫描末尾未配对 ToolCallPart：
-        Note right of FC: - 若 tool_name == "ask_understanding_quiz" (HITL)<br/>  且本次带了 tool_output -> 保留待配对<br/>- 若 tool_name 属于后端工具 (run_shell/run_python)<br/>  -> 插入 ToolReturnPart("工具执行已中断")
-        FC->>Agent: 用修复后的干净历史继续 run_stream
+        FC->>PG: 租约已过 TTL，自动覆盖抢占新锁 + 读取上一轮干净的历史 messages
+        FC->>Agent: 正常 run_stream（必要时可从 StepPersistence 查上次中断前的步骤快照）
     end
 ```
 
@@ -203,6 +200,7 @@ sequenceDiagram
    dependencies = [
      "fastapi[standard]>=0.120.0",
      "pydantic-ai-slim[openai,ui,logfire]>=2.68.0",
+     "pydantic-ai-harness>=0.68.0",
      "e2b>=2.50.0",
      "e2b-code-interpreter>=2.10.0",
      "sqlalchemy[asyncio]>=2.0.0",
@@ -220,3 +218,7 @@ sequenceDiagram
 5. **HITL 出题工具与前端 `addToolOutput`**
    - 后端将 `ask_understanding_quiz` 定义为外部/延迟工具（如 `ExternalToolset` 或在工具内 `raise CallDeferred`），配合 `VercelAIAdapter(..., sdk_version=6)`。
    - Vue 前端用 `shallowRef(new Chat(...))`（切记不要用 `ref()` 代理 ES 私有字段），渲染 `part.type === 'tool-ask_understanding_quiz'` 且 `part.state === 'input-available'` 为交互式题卡，提交时调用 `chat.addToolOutput({ tool: 'ask_understanding_quiz', toolCallId: part.toolCallId, output: ... })` 自动续跑对话。
+6. **`pydantic-ai-harness` 原生 `StepPersistence`（替代手写增量落库）**
+   - 直接挂载 `StepPersistence(store=PostgresStepStore(pool, table="step_persistence"), agent_name="socratic_tutor")` 到 `Agent(..., capabilities=[...])`。
+   - `PostgresStepStore` 复用项目已有的 `asyncpg` 与 PostgreSQL 实例，首次使用时自动建表（`step_persistence_runs / events / snapshots / messages` 等），在每个工具调用边界与异常时自动落库检查点，支持审计、续跑和分叉。
+   - Serverless（FC 3.0）注意：传入给 `PostgresStepStore` 的 `asyncpg` pool 建议设极小规模（如 `min_size=0, max_size=2`）并在请求或 lifespan 退出时及时关闭，避免容器冻结占住连接。
