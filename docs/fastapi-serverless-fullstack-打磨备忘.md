@@ -31,3 +31,8 @@
 
 - 将原 `services/exceptions.py` 与 `api/errors.py` 合并为横切基础层 `app/core/exceptions.py`，异常基类 `AppError` 及子类直接通过 Python 标准库 `http.HTTPStatus` 声明 `status_code`（不依赖 FastAPI）；
 - `main.py` 通过 `@app.exception_handler(AppError)` 直接读取 `exc.status_code` 返回 `JSONResponse`，新增异常只需改 `core/exceptions.py` 一处，消除两处同步映射表的维护成本。
+
+## 5. `core/constants.py` 建档时机（`backend-patterns.md`）
+
+- 仅当固定值被 **2 个以上模块共享** 时再抽入 `core/constants.py`；
+- 单文件内部使用的常量直接放在该文件顶部，框架自带默认值（如 `PostgresConversationStore` 默认表前缀）不重复声明。

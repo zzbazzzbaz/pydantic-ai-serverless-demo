@@ -3,10 +3,11 @@ from uuid import UUID, uuid4
 from pydantic_ai.conversation_store import Conversation, ConversationStore
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 
-from app.core.constants import DEFAULT_CONVERSATION_TITLE
 from app.core.exceptions import NotFoundError
 from app.infra.repositories.projects import ProjectRepository
 from app.schemas.conversations import ConversationDetail, ConversationSummary
+
+DEFAULT_CONVERSATION_TITLE = "新对话"
 
 
 class ConversationService:

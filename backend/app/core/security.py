@@ -6,7 +6,8 @@ from uuid import UUID
 
 import jwt
 
-from app.core.constants import JWT_ALGORITHM, JWT_EXPIRE_HOURS
+JWT_ALGORITHM = "HS256"
+JWT_EXPIRE_HOURS = 24 * 7
 
 
 def hash_password(password: str) -> str:
