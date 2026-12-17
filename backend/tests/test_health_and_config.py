@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.core.config import Settings
@@ -8,16 +9,27 @@ from app.core.config import Settings
 ENV_EXAMPLE = Path(__file__).resolve().parents[2] / ".env.example"
 
 
-def test_missing_variable_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
+def test_health_ok(client: TestClient) -> None:
+    resp = client.get("/healthz")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
+
+
+def test_settings_reject_missing_required_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in (
+        "DATABASE_URL",
+        "JWT_SECRET_KEY",
+        "DEEPSEEK_BASE_URL",
+        "DEEPSEEK_API_KEY",
+        "DEEPSEEK_MODEL_ID",
+    ):
+        monkeypatch.delenv(key, raising=False)
     with pytest.raises(ValidationError):
         Settings(_env_file=None)  # type: ignore[call-arg]
 
 
-def test_empty_variable_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_settings_reject_empty_value(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "")
-    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)  # type: ignore[call-arg]
 
@@ -28,5 +40,7 @@ def test_env_example_matches_settings() -> None:
         for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines()
         if line.strip() and not line.startswith("#")
     }
-    backend_keys = {key for key in keys if not key.startswith("vite_")}
+    backend_keys = {
+        key for key in keys if not key.startswith("vite_") and key != "test_database_url"
+    }
     assert backend_keys == set(Settings.model_fields)

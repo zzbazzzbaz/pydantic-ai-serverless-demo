@@ -1,60 +1,29 @@
-from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from app.api.deps.common import get_current_user
-from app.api.deps.services import get_project_service
-from app.core.exceptions import NotFoundError
-from app.infra.db.models import Project, User
-from app.main import app
 
+def test_project_crud_and_isolation(client: TestClient, auth_headers: dict[str, str]) -> None:
+    create = client.post("/api/v1/projects", json={"name": "计算机网络实验"}, headers=auth_headers)
+    assert create.status_code == 201
+    project_id = create.json()["id"]
+    assert create.json()["sandbox_id"] is None
 
-def _fake_user() -> User:
-    return User(id=uuid4(), username="alice", password_hash="hashed", created_at=datetime.now(UTC))
+    listing = client.get("/api/v1/projects", headers=auth_headers)
+    assert listing.status_code == 200
+    assert any(item["id"] == project_id for item in listing.json())
 
+    detail = client.get(f"/api/v1/projects/{project_id}", headers=auth_headers)
+    assert detail.status_code == 200
+    assert detail.json()["name"] == "计算机网络实验"
 
-class StubProjectService:
-    async def list_projects(self, user_id: UUID):
-        now = datetime.now(UTC)
-        return [
-            Project(
-                id=uuid4(),
-                user_id=user_id,
-                name="TCP 实验项目",
-                sandbox_id="sbx-123",
-                created_at=now,
-                updated_at=now,
-            )
-        ]
+    other_reg = client.post(
+        "/api/v1/auth/register",
+        json={"username": f"other_{uuid4().hex[:8]}", "password": "password123"},
+    )
+    other_headers = {"Authorization": f"Bearer {other_reg.json()['access_token']}"}
+    assert client.get(f"/api/v1/projects/{project_id}", headers=other_headers).status_code == 404
 
-    async def get_project(self, user_id: UUID, project_id: UUID):
-        raise NotFoundError(f"project {project_id} not found")
-
-
-def test_projects_requires_auth() -> None:
-    response = TestClient(app).get("/api/v1/projects")
-    assert response.status_code == 401
-
-
-def test_list_projects_returns_items() -> None:
-    app.dependency_overrides[get_current_user] = _fake_user
-    app.dependency_overrides[get_project_service] = StubProjectService
-    try:
-        response = TestClient(app).get("/api/v1/projects")
-    finally:
-        app.dependency_overrides.clear()
-
-    assert response.status_code == 200
-    assert response.json()[0]["sandbox_id"] == "sbx-123"
-
-
-def test_missing_project_returns_404() -> None:
-    app.dependency_overrides[get_current_user] = _fake_user
-    app.dependency_overrides[get_project_service] = StubProjectService
-    try:
-        response = TestClient(app).get(f"/api/v1/projects/{uuid4()}")
-    finally:
-        app.dependency_overrides.clear()
-
-    assert response.status_code == 404
+    deleted = client.delete(f"/api/v1/projects/{project_id}", headers=auth_headers)
+    assert deleted.status_code == 204
+    assert client.get(f"/api/v1/projects/{project_id}", headers=auth_headers).status_code == 404

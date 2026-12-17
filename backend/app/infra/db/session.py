@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from functools import lru_cache
 
 import asyncpg
 from pydantic_ai_harness.conversation_store._postgres import PostgresConversationStore
@@ -7,12 +8,15 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 
-engine = create_async_engine(get_settings().sqlalchemy_database_url, poolclass=NullPool)
-SessionFactory = async_sessionmaker(engine, expire_on_commit=False)
+
+@lru_cache
+def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    engine = create_async_engine(get_settings().sqlalchemy_database_url, poolclass=NullPool)
+    return async_sessionmaker(engine, expire_on_commit=False)
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
-    async with SessionFactory.begin() as session:
+    async with get_session_factory().begin() as session:
         yield session
 
 

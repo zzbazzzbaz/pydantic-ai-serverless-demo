@@ -41,3 +41,10 @@
 
 - `db/` 本身属于基础设施层，将 `app/db/` 下沉为 `app/infra/db/`（放 `models.py` 与 `session.py`，统一承载所有数据库连接入口如 `get_session()`、`get_conversation_store()`）；
 - `app/` 顶层仅保留清晰的三层依赖 `api → services → infra` 与两个横切基础层 `core` / `schemas`，不再出现空目录（`infra/clients/` 等按需再建）。
+
+## 7. 后端测试策略：真 PG 集成测试替代大面积 FakeRepository（`backend-patterns.md`）
+
+- 对重数据库与框架集成的 FastAPI + Pydantic AI 后端，优先采用**测试奖杯（Testing Trophy）**策略而非大面积手写 `FakeRepository`：
+  - **数据库用真的**：使用独立的 `TEST_DATABASE_URL`（专用测试账号，仅授 `CREATEDB`，与开发库隔离），在 `conftest.py` 的 `session` 级 fixture 中执行「`DROP DATABASE IF EXISTS ... WITH (FORCE)` → `CREATE DATABASE` → `alembic upgrade head` → `yield` → `DROP DATABASE IF EXISTS ... WITH (FORCE)`」；
+  - **外部付费/不可控服务用替身**：LLM 使用 Pydantic AI 原生 `TestModel` + `agent.override(...)`，不消耗真实 Token 且保证测试确定性；
+  - **`session.py` 使用 `@lru_cache` 懒加载 `get_session_factory()`**：避免模块 `import` 时把连接锁死在 `.env` 开发库，方便测试 fixture 切换 `DATABASE_URL` 后清缓存生效。

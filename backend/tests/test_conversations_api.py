@@ -1,30 +1,105 @@
-from datetime import UTC, datetime
-from uuid import UUID, uuid4
+import json
 
 from fastapi.testclient import TestClient
+from pydantic_ai.models.test import TestModel
 
-from app.api.deps.common import get_current_user
-from app.api.deps.services import get_conversation_service
-from app.core.exceptions import NotFoundError
-from app.infra.db.models import User
-from app.main import app
+from app.agent.agents import get_socratic_agent
 
 
-def _fake_user() -> User:
-    return User(id=uuid4(), username="alice", password_hash="hashed", created_at=datetime.now(UTC))
+def _extract_streamed_text(sse_body: str) -> str:
+    chunks: list[str] = []
+    for line in sse_body.splitlines():
+        if not line.startswith("data: "):
+            continue
+        payload = line.removeprefix("data: ").strip()
+        if payload == "[DONE]":
+            continue
+        event = json.loads(payload)
+        if event.get("type") == "text-delta":
+            chunks.append(event["delta"])
+    return "".join(chunks)
 
 
-class MissingConversationService:
-    async def get_conversation(self, user_id: UUID, project_id: UUID, conversation_id: str):
-        raise NotFoundError(f"conversation {conversation_id} not found")
+def _create_project(client: TestClient, headers: dict[str, str], name: str = "测试项目") -> str:
+    resp = client.post("/api/v1/projects", json={"name": name}, headers=headers)
+    assert resp.status_code == 201
+    return resp.json()["id"]
 
 
-def test_missing_conversation_returns_404() -> None:
-    app.dependency_overrides[get_current_user] = _fake_user
-    app.dependency_overrides[get_conversation_service] = MissingConversationService
-    try:
-        response = TestClient(app).get(f"/api/v1/projects/{uuid4()}/conversations/conv-missing")
-    finally:
-        app.dependency_overrides.clear()
+def test_conversation_crud(client: TestClient, auth_headers: dict[str, str]) -> None:
+    project_id = _create_project(client, auth_headers)
 
-    assert response.status_code == 404
+    created = client.post(
+        f"/api/v1/projects/{project_id}/conversations",
+        json={"title": "三次握手讨论"},
+        headers=auth_headers,
+    )
+    assert created.status_code == 201
+    conv_id = created.json()["id"]
+    assert created.json()["title"] == "三次握手讨论"
+
+    listing = client.get(f"/api/v1/projects/{project_id}/conversations", headers=auth_headers)
+    assert listing.status_code == 200
+    assert [item["id"] for item in listing.json()] == [conv_id]
+
+    detail = client.get(
+        f"/api/v1/projects/{project_id}/conversations/{conv_id}", headers=auth_headers
+    )
+    assert detail.status_code == 200
+    assert detail.json()["ui_messages"] == []
+
+    deleted = client.delete(
+        f"/api/v1/projects/{project_id}/conversations/{conv_id}", headers=auth_headers
+    )
+    assert deleted.status_code == 204
+
+    missing = client.get(
+        f"/api/v1/projects/{project_id}/conversations/{conv_id}", headers=auth_headers
+    )
+    assert missing.status_code == 404
+
+
+def test_streaming_chat_persists_and_replays_history(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    project_id = _create_project(client, auth_headers, name="苏格拉底对话项目")
+    conv_resp = client.post(
+        f"/api/v1/projects/{project_id}/conversations",
+        json={"title": "TCP 握手"},
+        headers=auth_headers,
+    )
+    assert conv_resp.status_code == 201
+    conv_id = conv_resp.json()["id"]
+
+    reply_text = "如果只有两次握手，客户端发出的延迟连接请求到达服务端会发生什么？"
+    with get_socratic_agent().override(model=TestModel(custom_output_text=reply_text)):
+        chat_resp = client.post(
+            f"/api/v1/projects/{project_id}/conversations/{conv_id}/chat",
+            json={
+                "id": conv_id,
+                "trigger": "submit-message",
+                "messages": [
+                    {
+                        "id": "msg-1",
+                        "role": "user",
+                        "parts": [{"type": "text", "text": "TCP 为什么需要三次握手？"}],
+                    }
+                ],
+            },
+            headers=auth_headers,
+        )
+
+    assert chat_resp.status_code == 200
+    assert "text/event-stream" in chat_resp.headers["content-type"]
+    assert _extract_streamed_text(chat_resp.text) == reply_text
+
+    detail = client.get(
+        f"/api/v1/projects/{project_id}/conversations/{conv_id}", headers=auth_headers
+    )
+    assert detail.status_code == 200
+    ui_messages = detail.json()["ui_messages"]
+    assert [msg["role"] for msg in ui_messages] == ["user", "assistant"]
+    assert any(
+        part.get("type") == "text" and reply_text in part.get("text", "")
+        for part in ui_messages[1]["parts"]
+    )
