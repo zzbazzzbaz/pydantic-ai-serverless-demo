@@ -4,9 +4,9 @@ from fastapi import Depends
 
 from app.api.deps.common import SessionDep
 from app.core.config import get_settings
-from app.infra.repositories.conversations import ConversationStoreRepository
 from app.infra.repositories.projects import ProjectRepository
 from app.infra.repositories.users import UserRepository
+from app.infra.stores.conversations import ConversationStoreAdapter
 from app.services.auth import AuthService
 from app.services.conversations import ConversationService
 from app.services.projects import ProjectService
@@ -29,7 +29,7 @@ ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 def get_conversation_service(session: SessionDep) -> ConversationService:
     return ConversationService(
         ProjectRepository(session),
-        ConversationStoreRepository(get_settings().database_url),
+        ConversationStoreAdapter(get_settings().database_url),
     )
 
 

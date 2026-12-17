@@ -4,8 +4,8 @@ from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 
 from app.core.constants import DEFAULT_CONVERSATION_TITLE
 from app.core.exceptions import NotFoundError
-from app.infra.repositories.conversations import ConversationStoreRepository
 from app.infra.repositories.projects import ProjectRepository
+from app.infra.stores.conversations import ConversationStoreAdapter
 from app.schemas.conversations import ConversationDetail, ConversationSummary
 
 
@@ -13,7 +13,7 @@ class ConversationService:
     def __init__(
         self,
         projects: ProjectRepository,
-        conversations: ConversationStoreRepository,
+        conversations: ConversationStoreAdapter,
     ) -> None:
         self._projects = projects
         self._conversations = conversations

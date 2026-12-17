@@ -13,7 +13,7 @@ def _to_asyncpg_dsn(database_url: str) -> str:
     return database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
 
 
-class ConversationStoreRepository:
+class ConversationStoreAdapter:
     def __init__(self, database_url: str) -> None:
         self._dsn = _to_asyncpg_dsn(database_url)
 
