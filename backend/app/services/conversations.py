@@ -1,13 +1,17 @@
 from uuid import UUID, uuid4
-
+from typing import Any
 from fastapi import Request, Response
+from pydantic_ai.run import AgentRunResult
 from pydantic_ai.conversation_store import Conversation, ConversationStore
+from pydantic_ai.messages import WorkspaceRef
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 
 from app.agent.agents import get_socratic_agent
 from app.core.exceptions import NotFoundError
 from app.infra.repositories.projects import ProjectRepository
 from app.schemas.conversations import ConversationDetail, ConversationSummary
+
+from app.infra.db.models import Project
 
 DEFAULT_CONVERSATION_TITLE = "新对话"
 
@@ -17,13 +21,14 @@ class ConversationService:
         self._projects = projects
         self._store = store
 
-    async def _require_project(self, user_id: UUID, project_id: UUID) -> None:
+    async def _require_project(self, user_id: UUID, project_id: UUID) -> Project:
         project = await self._projects.get_for_user(project_id, user_id)
         if project is None:
             raise NotFoundError(f"project {project_id} not found")
+        return project
 
     async def list_conversations(
-        self, user_id: UUID, project_id: UUID
+            self, user_id: UUID, project_id: UUID
     ) -> list[ConversationSummary]:
         await self._require_project(user_id, project_id)
         records = await self._store.list_conversations(scope=str(project_id))
@@ -38,7 +43,7 @@ class ConversationService:
         ]
 
     async def create_conversation(
-        self, user_id: UUID, project_id: UUID, title: str | None = None
+            self, user_id: UUID, project_id: UUID, title: str | None = None
     ) -> ConversationSummary:
         await self._require_project(user_id, project_id)
         conversation_id = str(uuid4())
@@ -55,7 +60,7 @@ class ConversationService:
         )
 
     async def get_conversation(
-        self, user_id: UUID, project_id: UUID, conversation_id: str
+            self, user_id: UUID, project_id: UUID, conversation_id: str
     ) -> ConversationDetail:
         await self._require_project(user_id, project_id)
         scope = str(project_id)
@@ -76,9 +81,19 @@ class ConversationService:
         )
 
     async def stream_chat(
-        self, user_id: UUID, project_id: UUID, conversation_id: str, request: Request
+            self, user_id: UUID, project_id: UUID, conversation_id: str, request: Request
     ) -> Response:
-        await self._require_project(user_id, project_id)
+        project = await self._require_project(user_id, project_id)
+        workspace = (
+            WorkspaceRef(provider="e2b", id=project.sandbox_id)
+            if project.sandbox_id else None
+        )
+
+        async def on_complete(result: AgentRunResult[Any]) -> None:
+            if result.workspace is None or result.workspace.id == project.sandbox_id:
+                return
+            await self._projects.update_sandbox_id(project)
+
         return await VercelAIAdapter.dispatch_request(
             request,
             agent=get_socratic_agent(),
@@ -86,6 +101,8 @@ class ConversationService:
             conversation_id=conversation_id,
             conversation_store=self._store,
             conversation_scope=str(project_id),
+            workspace=workspace,
+            on_complete=on_complete,
             metadata={
                 "user_id": str(user_id),
                 "project_id": str(project_id),
@@ -94,7 +111,7 @@ class ConversationService:
         )
 
     async def delete_conversation(
-        self, user_id: UUID, project_id: UUID, conversation_id: str
+            self, user_id: UUID, project_id: UUID, conversation_id: str
     ) -> None:
         await self._require_project(user_id, project_id)
         await self._store.delete(conversation_id, scope=str(project_id))

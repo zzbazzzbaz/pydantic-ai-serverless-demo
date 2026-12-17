@@ -12,7 +12,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 
 from app.agent.agents import get_socratic_agent
-from app.agent.models import get_chat_model
+from app.agent.common import get_chat_model
 from app.core.config import ENV_FILE, get_settings
 from app.infra.db.session import get_session_factory
 from app.main import app

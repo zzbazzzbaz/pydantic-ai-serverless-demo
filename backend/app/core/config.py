@@ -16,11 +16,18 @@ class Settings(BaseSettings):
     )
 
     database_url: str
+
     jwt_secret_key: str
+
     deepseek_base_url: str
     deepseek_api_key: str
     deepseek_model_id: str
+
     logfire_token: str
+
+    e2b_api_key: str
+    e2b_base_url: str
+    e2b_domain: str
 
     @property
     def sqlalchemy_database_url(self) -> str:

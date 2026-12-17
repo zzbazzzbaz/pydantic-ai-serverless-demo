@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infra.db.models import Project
@@ -26,6 +26,12 @@ class ProjectRepository:
         await self._session.flush()
         await self._session.refresh(project)
         return project
+
+    async def update_sandbox_id(self, project: Project) -> None:
+        await self._session.execute(
+            update(Project).where(Project.id == project.id).values(sandbox_id=project.sandbox_id)
+        )
+        await self._session.flush()
 
     async def delete(self, project: Project) -> None:
         await self._session.delete(project)
