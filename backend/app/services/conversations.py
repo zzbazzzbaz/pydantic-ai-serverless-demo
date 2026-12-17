@@ -3,10 +3,10 @@ from uuid import UUID
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 
 from app.core.constants import DEFAULT_CONVERSATION_TITLE
+from app.core.exceptions import NotFoundError
 from app.infra.repositories.conversations import ConversationStoreRepository
 from app.infra.repositories.projects import ProjectRepository
 from app.schemas.conversations import ConversationDetail, ConversationSummary
-from app.services.exceptions import NotFoundError
 
 
 class ConversationService:

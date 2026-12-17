@@ -5,9 +5,9 @@ from fastapi.testclient import TestClient
 
 from app.api.deps.common import get_current_user
 from app.api.deps.services import get_project_service
+from app.core.exceptions import NotFoundError
 from app.db.models import Project, User
 from app.main import app
-from app.services.exceptions import NotFoundError
 
 
 def _fake_user() -> User:

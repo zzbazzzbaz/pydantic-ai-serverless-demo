@@ -2,6 +2,7 @@ from uuid import UUID
 
 import jwt
 
+from app.core.exceptions import ConflictError, UnauthorizedError
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -10,7 +11,6 @@ from app.core.security import (
 )
 from app.db.models import User
 from app.infra.repositories.users import UserRepository
-from app.services.exceptions import ConflictError, UnauthorizedError
 
 
 class AuthService:

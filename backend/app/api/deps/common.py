@@ -5,11 +5,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.exceptions import UnauthorizedError
 from app.db.models import User
 from app.db.session import get_session
 from app.infra.repositories.users import UserRepository
 from app.services.auth import AuthService
-from app.services.exceptions import UnauthorizedError
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 _bearer_scheme = HTTPBearer(auto_error=False)

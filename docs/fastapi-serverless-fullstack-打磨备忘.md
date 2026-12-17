@@ -26,3 +26,8 @@
   - `app/api/deps/` 按职责拆分为 2 个文件：`common.py`（基础设施依赖：`SessionDep`、`CurrentUserDep`）与 `services.py`（业务服务依赖：各 `XxxServiceDep`），`__init__.py` 保持空白；
   - 业务路由统一收口到 `app/api/v1/`，`api/v1/__init__.py` 保持空白，通过显式的 `app/api/v1/router.py` 聚合子路由并统一挂载 `/api/v1` 前缀；
   - `main.py` 仅挂载 `health.router` 与 `v1_router`。
+
+## 4. 异常收口（`backend-patterns.md`）
+
+- 将原 `services/exceptions.py` 与 `api/errors.py` 合并为横切基础层 `app/core/exceptions.py`，异常基类 `AppError` 及子类直接通过 Python 标准库 `http.HTTPStatus` 声明 `status_code`（不依赖 FastAPI）；
+- `main.py` 通过 `@app.exception_handler(AppError)` 直接读取 `exc.status_code` 返回 `JSONResponse`，新增异常只需改 `core/exceptions.py` 一处，消除两处同步映射表的维护成本。
