@@ -9,7 +9,7 @@ from app.schemas.conversations import (
     ConversationSummary,
 )
 
-router = APIRouter(prefix="/api/projects/{project_id}/conversations", tags=["conversations"])
+router = APIRouter(prefix="/projects/{project_id}/conversations", tags=["conversations"])
 
 
 @router.get("")

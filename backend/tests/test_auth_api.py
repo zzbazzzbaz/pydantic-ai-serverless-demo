@@ -29,7 +29,7 @@ def test_register_returns_201() -> None:
     app.dependency_overrides[get_auth_service] = StubAuthService
     try:
         response = TestClient(app).post(
-            "/api/auth/register", json={"username": "alice", "password": "secret123"}
+            "/api/v1/auth/register", json={"username": "alice", "password": "secret123"}
         )
     finally:
         app.dependency_overrides.clear()
@@ -44,7 +44,7 @@ def test_register_duplicate_returns_409() -> None:
     app.dependency_overrides[get_auth_service] = StubAuthService
     try:
         response = TestClient(app).post(
-            "/api/auth/register", json={"username": "taken", "password": "secret123"}
+            "/api/v1/auth/register", json={"username": "taken", "password": "secret123"}
         )
     finally:
         app.dependency_overrides.clear()
@@ -56,7 +56,7 @@ def test_login_invalid_returns_401() -> None:
     app.dependency_overrides[get_auth_service] = StubAuthService
     try:
         response = TestClient(app).post(
-            "/api/auth/login", json={"username": "alice", "password": "wrong123"}
+            "/api/v1/auth/login", json={"username": "alice", "password": "wrong123"}
         )
     finally:
         app.dependency_overrides.clear()

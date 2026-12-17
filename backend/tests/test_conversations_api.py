@@ -22,7 +22,7 @@ def test_missing_conversation_returns_404() -> None:
     app.dependency_overrides[get_current_user] = _fake_user
     app.dependency_overrides[get_conversation_service] = MissingConversationService
     try:
-        response = TestClient(app).get(f"/api/projects/{uuid4()}/conversations/conv-missing")
+        response = TestClient(app).get(f"/api/v1/projects/{uuid4()}/conversations/conv-missing")
     finally:
         app.dependency_overrides.clear()
 

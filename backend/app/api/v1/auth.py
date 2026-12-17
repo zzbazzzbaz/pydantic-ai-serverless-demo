@@ -3,7 +3,7 @@ from fastapi import APIRouter, status
 from app.api.deps import AuthServiceDep, CurrentUserDep
 from app.schemas.auth import AuthRequest, AuthTokenResponse, UserRead
 
-router = APIRouter(prefix="/api/auth", tags=["auth"])
+router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)

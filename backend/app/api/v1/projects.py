@@ -5,7 +5,7 @@ from fastapi import APIRouter, Response, status
 from app.api.deps import CurrentUserDep, ProjectServiceDep
 from app.schemas.projects import ProjectCreate, ProjectRead
 
-router = APIRouter(prefix="/api/projects", tags=["projects"])
+router = APIRouter(prefix="/projects", tags=["projects"])
 
 
 @router.get("")

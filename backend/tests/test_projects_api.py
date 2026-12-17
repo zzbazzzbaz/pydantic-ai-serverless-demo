@@ -32,7 +32,7 @@ class StubProjectService:
 
 
 def test_projects_requires_auth() -> None:
-    response = TestClient(app).get("/api/projects")
+    response = TestClient(app).get("/api/v1/projects")
     assert response.status_code == 401
 
 
@@ -40,7 +40,7 @@ def test_list_projects_returns_items() -> None:
     app.dependency_overrides[get_current_user] = _fake_user
     app.dependency_overrides[get_project_service] = StubProjectService
     try:
-        response = TestClient(app).get("/api/projects")
+        response = TestClient(app).get("/api/v1/projects")
     finally:
         app.dependency_overrides.clear()
 
@@ -52,7 +52,7 @@ def test_missing_project_returns_404() -> None:
     app.dependency_overrides[get_current_user] = _fake_user
     app.dependency_overrides[get_project_service] = StubProjectService
     try:
-        response = TestClient(app).get(f"/api/projects/{uuid4()}")
+        response = TestClient(app).get(f"/api/v1/projects/{uuid4()}")
     finally:
         app.dependency_overrides.clear()
 

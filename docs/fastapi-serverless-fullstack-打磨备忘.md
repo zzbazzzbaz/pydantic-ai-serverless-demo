@@ -19,3 +19,10 @@
   - `infra/clients/` 的外部接口响应模型；
   - `services/` 与 Agent 内部跨层流转的结构化数据契约（如工具返回值、Agent `output_type`、HITL 交互结构）。
 - 唯一边界约束：`schemas/` 只放纯 Pydantic 模型，不反向 import `api/`、`services/`、`infra/`、`db/`。
+
+## 3. API 路由目录分层（`project-structure.md`）
+
+- 将 API 基础设施（`api/deps.py`、`api/errors.py`、`api/health.py`）与业务路由隔离：
+  - 业务路由统一收口到 `app/api/v1/`；
+  - `api/v1/__init__.py` 保持空白（避免隐式导入副作用），通过显式的 `app/api/v1/router.py` 聚合子路由并统一挂载 `/api/v1` 前缀；
+  - `main.py` 仅挂载 `health.router` 与 `v1_router`。

@@ -57,7 +57,7 @@ sequenceDiagram
     rect rgb(239, 246, 255)
         Note over Student,Logfire: 阶段 A（Turn 1）：鉴权并定位项目沙盒 → Coder 运行代码 → 发起 HITL 随堂题并挂起
         Student->>Vue: 在项目 P 的会话 C1 输入："TCP 滑动窗口怎么计算的？帮我写段代码演示"
-        Vue->>FC: POST /api/projects/{project_id}/conversations/{conv_id}/chat (Bearer JWT)
+        Vue->>FC: POST /api/v1/projects/{project_id}/conversations/{conv_id}/chat (Bearer JWT)
         FC->>Logfire: 开启 FastAPI & Agent OTel Span (user_id, project_id, conversation_id)
 
         FC->>PG: 1. 校验 JWT 与 project.user_id == current_user.id，读取 project.sandbox_id
@@ -94,7 +94,7 @@ sequenceDiagram
         Note over Student,Logfire: 阶段 B（Turn 2）：学生提交答案 → 回传 ToolOutput → Agent 点评并继续追问
         Student->>Vue: 选择选项 B 并填写理解理由，点击「提交答案」
         Vue->>Vue: chat.addToolOutput({ tool: "ask_understanding_quiz", toolCallId, output })
-        Vue->>FC: POST /api/projects/{project_id}/conversations/{conv_id}/chat (Bearer JWT)
+        Vue->>FC: POST /api/v1/projects/{project_id}/conversations/{conv_id}/chat (Bearer JWT)
         FC->>Logfire: 开启新一轮 Span (关联同一 conversation_id)
 
         FC->>PG: 校验项目归属 + PostgresConversationStore.load(conv_id, scope=str(project_id))
@@ -135,7 +135,7 @@ sequenceDiagram
     %% 场景 1：并发写冲突
     rect rgb(254, 242, 242)
         Note over Vue,PG: 场景 1：多端/多实例并发写同一会话（乐观锁兜底）
-        Vue->>FC: POST /api/projects/{project_id}/conversations/{conv_id}/chat (请求 #2)
+        Vue->>FC: POST /api/v1/projects/{project_id}/conversations/{conv_id}/chat (请求 #2)
         FC->>PG: PostgresConversationStore.save 校验 revision
         PG-->>FC: revision 已被请求 #1 更新 -> 抛出 ConversationConflict
         FC-->>Vue: HTTP 409 Conflict ("会话已更新，请刷新后重试")
@@ -155,7 +155,7 @@ sequenceDiagram
     %% 场景 3：FC 超时 / OOM 强杀后的下次恢复
     rect rgb(245, 243, 255)
         Note over Vue,PG: 场景 3：上一次 Run 被 FC SIGKILL 强杀，下一次请求自动恢复
-        Vue->>FC: POST /api/projects/{project_id}/conversations/{conv_id}/chat (用户发 "继续")
+        Vue->>FC: POST /api/v1/projects/{project_id}/conversations/{conv_id}/chat (用户发 "继续")
         FC->>PG: PostgresConversationStore.load 读取上一轮干净的追加日志
         FC->>Agent: 正常 run_stream（如需审计上次中途步骤，可查 StepPersistence 快照）
     end

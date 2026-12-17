@@ -2,18 +2,18 @@ import type { ConversationDetail, ConversationSummary } from '@/types/conversati
 import { request } from './http'
 
 export const listConversations = (projectId: string) =>
-  request<ConversationSummary[]>(`/api/projects/${projectId}/conversations`)
+  request<ConversationSummary[]>(`/api/v1/projects/${projectId}/conversations`)
 
 export const createConversation = (projectId: string, title?: string) =>
-  request<ConversationSummary>(`/api/projects/${projectId}/conversations`, {
+  request<ConversationSummary>(`/api/v1/projects/${projectId}/conversations`, {
     method: 'POST',
     body: JSON.stringify(title ? { title } : {}),
   })
 
 export const getConversation = (projectId: string, conversationId: string) =>
-  request<ConversationDetail>(`/api/projects/${projectId}/conversations/${conversationId}`)
+  request<ConversationDetail>(`/api/v1/projects/${projectId}/conversations/${conversationId}`)
 
 export const deleteConversation = (projectId: string, conversationId: string) =>
-  request<void>(`/api/projects/${projectId}/conversations/${conversationId}`, {
+  request<void>(`/api/v1/projects/${projectId}/conversations/${conversationId}`, {
     method: 'DELETE',
   })
