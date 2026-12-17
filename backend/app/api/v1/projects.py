@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response, status
 
-from app.api.deps.auth import CurrentUserDep
+from app.api.deps.common import CurrentUserDep
 from app.api.deps.services import ProjectServiceDep
 from app.schemas.projects import ProjectCreate, ProjectRead
 

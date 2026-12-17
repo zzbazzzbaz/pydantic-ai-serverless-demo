@@ -1,6 +1,6 @@
 from fastapi import APIRouter, status
 
-from app.api.deps.auth import CurrentUserDep
+from app.api.deps.common import CurrentUserDep
 from app.api.deps.services import AuthServiceDep
 from app.schemas.auth import AuthRequest, AuthTokenResponse, UserRead
 

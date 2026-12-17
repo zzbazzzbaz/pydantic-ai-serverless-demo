@@ -3,7 +3,7 @@ from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
-from app.api.deps.auth import get_current_user
+from app.api.deps.common import get_current_user
 from app.api.deps.services import get_conversation_service
 from app.db.models import User
 from app.main import app

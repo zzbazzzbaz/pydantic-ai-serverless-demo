@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from app.api.deps.db import SessionDep
+from app.api.deps.common import SessionDep
 from app.core.config import get_settings
 from app.infra.repositories.conversations import ConversationStoreRepository
 from app.infra.repositories.projects import ProjectRepository
