@@ -1,8 +1,10 @@
 from uuid import UUID, uuid4
 
+from fastapi import Request, Response
 from pydantic_ai.conversation_store import Conversation, ConversationStore
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 
+from app.agent.agents import get_socratic_agent
 from app.core.exceptions import NotFoundError
 from app.infra.repositories.projects import ProjectRepository
 from app.schemas.conversations import ConversationDetail, ConversationSummary
@@ -71,6 +73,19 @@ class ConversationService:
             title=record.title or DEFAULT_CONVERSATION_TITLE,
             updated_at=record.updated_at,
             ui_messages=ui_messages,
+        )
+
+    async def stream_chat(
+        self, user_id: UUID, project_id: UUID, conversation_id: str, request: Request
+    ) -> Response:
+        await self._require_project(user_id, project_id)
+        return await VercelAIAdapter.dispatch_request(
+            request,
+            agent=get_socratic_agent(),
+            sdk_version=6,
+            conversation_id=conversation_id,
+            conversation_store=self._store,
+            conversation_scope=str(project_id),
         )
 
     async def delete_conversation(

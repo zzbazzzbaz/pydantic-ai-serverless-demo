@@ -9,5 +9,7 @@ from app.core.config import get_settings
 @lru_cache
 def get_chat_model() -> OpenAIChatModel:
     settings = get_settings()
-    provider = DeepSeekProvider(base_url=settings.deepseek_base_url, api_key=settings.deepseek_api_key)
+    provider = DeepSeekProvider(
+        base_url=settings.deepseek_base_url, api_key=settings.deepseek_api_key
+    )
     return OpenAIChatModel(settings.deepseek_model_id, provider=provider)

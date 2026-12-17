@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Request, Response, status
 
 from app.api.deps.common import CurrentUserDep
 from app.api.deps.services import ConversationServiceDep
@@ -38,6 +38,17 @@ async def get_conversation(
     service: ConversationServiceDep,
 ) -> ConversationDetail:
     return await service.get_conversation(current_user.id, project_id, conversation_id)
+
+
+@router.post("/{conversation_id}/chat")
+async def stream_chat(
+    project_id: UUID,
+    conversation_id: str,
+    request: Request,
+    current_user: CurrentUserDep,
+    service: ConversationServiceDep,
+) -> Response:
+    return await service.stream_chat(current_user.id, project_id, conversation_id, request)
 
 
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
