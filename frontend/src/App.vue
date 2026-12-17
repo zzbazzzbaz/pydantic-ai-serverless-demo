@@ -5,6 +5,7 @@ import { createConversation, deleteConversation, listConversations } from '@/api
 import { ApiError, getStoredToken, setStoredToken } from '@/api/http'
 import { createProject, deleteProject, listProjects } from '@/api/projects'
 import AuthPanel from '@/components/AuthPanel.vue'
+import ChatPanel from '@/components/ChatPanel.vue'
 import type { AuthTokenResponse, User } from '@/types/auth'
 import type { ConversationSummary } from '@/types/conversation'
 import type { Project } from '@/types/project'
@@ -193,13 +194,14 @@ onMounted(async () => {
     </aside>
 
     <main class="workspace">
-      <div v-if="activeProject && activeConversationId" class="placeholder">
-        <h2>{{ activeProject.name }} / {{ activeConversationId.slice(0, 8) }}</h2>
-        <p class="muted">
-          项目沙盒：{{ activeProject.sandbox_id ?? '首次运行代码时由 E2BSandbox 自动创建' }}
-        </p>
-        <p class="muted">M2 阶段将在这里接入 @ai-sdk/vue 的 Chat 流式对话组件</p>
-      </div>
+      <ChatPanel
+        v-if="activeProject && activeConversationId"
+        :key="`${activeProject.id}:${activeConversationId}`"
+        :project-id="activeProject.id"
+        :project-name="activeProject.name"
+        :sandbox-id="activeProject.sandbox_id"
+        :conversation-id="activeConversationId"
+      />
       <div v-else-if="activeProject" class="placeholder">
         <h2>{{ activeProject.name }}</h2>
         <p class="muted">点击左侧「+ 新会话」在该项目下创建第一条对话</p>
@@ -362,11 +364,14 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 32px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .placeholder {
   text-align: center;
+  padding: 32px;
 }
 
 .muted {
