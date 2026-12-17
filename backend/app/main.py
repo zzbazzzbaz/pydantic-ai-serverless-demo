@@ -8,8 +8,8 @@ from fastapi.responses import JSONResponse
 
 from app.api import health
 from app.api.v1.router import router as v1_router
-from app.core.exceptions import AppError
 from app.core.config import get_settings
+from app.core.exceptions import AppError
 
 
 @asynccontextmanager
@@ -26,7 +26,6 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
 
 app = FastAPI(lifespan=lifespan)
 
-logfire.instrument_fastapi(app, excluded_urls="/healthz")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],

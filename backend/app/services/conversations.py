@@ -88,6 +88,11 @@ class ConversationService:
             conversation_id=conversation_id,
             conversation_store=self._store,
             conversation_scope=str(project_id),
+            metadata={
+                "user_id": str(user_id),
+                "project_id": str(project_id),
+                "conversation_id": conversation_id,
+            },
         )
         response.background = BackgroundTask(logfire.force_flush)
         return response
