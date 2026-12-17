@@ -7,7 +7,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 
-engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
+engine = create_async_engine(get_settings().sqlalchemy_database_url, poolclass=NullPool)
 SessionFactory = async_sessionmaker(engine, expire_on_commit=False)
 
 
@@ -17,8 +17,7 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 
 
 async def get_conversation_store() -> AsyncIterator[PostgresConversationStore]:
-    dsn = get_settings().database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
-    conn = await asyncpg.connect(dsn)
+    conn = await asyncpg.connect(get_settings().database_url)
     try:
         yield PostgresConversationStore(connection=conn)
     finally:
