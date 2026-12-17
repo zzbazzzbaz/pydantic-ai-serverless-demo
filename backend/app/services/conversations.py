@@ -1,8 +1,10 @@
 from uuid import UUID, uuid4
 
+import logfire
 from fastapi import Request, Response
 from pydantic_ai.conversation_store import Conversation, ConversationStore
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
+from starlette.background import BackgroundTask
 
 from app.agent.agents import get_socratic_agent
 from app.core.exceptions import NotFoundError
@@ -79,7 +81,7 @@ class ConversationService:
         self, user_id: UUID, project_id: UUID, conversation_id: str, request: Request
     ) -> Response:
         await self._require_project(user_id, project_id)
-        return await VercelAIAdapter.dispatch_request(
+        response = await VercelAIAdapter.dispatch_request(
             request,
             agent=get_socratic_agent(),
             sdk_version=6,
@@ -87,6 +89,8 @@ class ConversationService:
             conversation_store=self._store,
             conversation_scope=str(project_id),
         )
+        response.background = BackgroundTask(logfire.force_flush)
+        return response
 
     async def delete_conversation(
         self, user_id: UUID, project_id: UUID, conversation_id: str

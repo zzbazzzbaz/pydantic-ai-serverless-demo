@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     deepseek_base_url: str
     deepseek_api_key: str
     deepseek_model_id: str
+    logfire_token: str
 
     @property
     def sqlalchemy_database_url(self) -> str:

@@ -73,6 +73,8 @@ def test_database() -> Iterator[str]:
     mp.setenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
     mp.setenv("DEEPSEEK_API_KEY", "test-deepseek-key")
     mp.setenv("DEEPSEEK_MODEL_ID", "deepseek-chat")
+    mp.setenv("LOGFIRE_TOKEN", "test-logfire-token")
+    mp.setenv("LOGFIRE_SEND_TO_LOGFIRE", "false")
     _clear_app_caches()
 
     alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))

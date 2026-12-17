@@ -22,6 +22,8 @@ def test_settings_reject_missing_required_vars(monkeypatch: pytest.MonkeyPatch) 
         "DEEPSEEK_BASE_URL",
         "DEEPSEEK_API_KEY",
         "DEEPSEEK_MODEL_ID",
+        "LOGFIRE_TOKEN",
+        "LOGFIRE_SEND_TO_LOGFIRE",
     ):
         monkeypatch.delenv(key, raising=False)
     with pytest.raises(ValidationError):
