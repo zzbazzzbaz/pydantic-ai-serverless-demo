@@ -27,9 +27,9 @@ class ProjectRepository:
         await self._session.refresh(project)
         return project
 
-    async def update_sandbox_id(self, project: Project) -> None:
+    async def update_sandbox_id(self, project_id: UUID, sandbox_id: str) -> None:
         await self._session.execute(
-            update(Project).where(Project.id == project.id).values(sandbox_id=project.sandbox_id)
+            update(Project).where(Project.id == project_id).values(sandbox_id=sandbox_id)
         )
         await self._session.flush()
 

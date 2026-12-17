@@ -1,17 +1,17 @@
-from uuid import UUID, uuid4
 from typing import Any
+from uuid import UUID, uuid4
+
 from fastapi import Request, Response
-from pydantic_ai.run import AgentRunResult
 from pydantic_ai.conversation_store import Conversation, ConversationStore
-from pydantic_ai.messages import WorkspaceRef
+from pydantic_ai.run import AgentRunResult
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
+from pydantic_ai.workspaces import WorkspaceRef
 
 from app.agent.agents import get_socratic_agent
 from app.core.exceptions import NotFoundError
+from app.infra.db.models import Project
 from app.infra.repositories.projects import ProjectRepository
 from app.schemas.conversations import ConversationDetail, ConversationSummary
-
-from app.infra.db.models import Project
 
 DEFAULT_CONVERSATION_TITLE = "新对话"
 
@@ -85,14 +85,14 @@ class ConversationService:
     ) -> Response:
         project = await self._require_project(user_id, project_id)
         workspace = (
-            WorkspaceRef(provider="e2b", id=project.sandbox_id)
-            if project.sandbox_id else None
+            WorkspaceRef(provider="e2b", id=project.sandbox_id) if project.sandbox_id else None
         )
 
         async def on_complete(result: AgentRunResult[Any]) -> None:
-            if result.workspace is None or result.workspace.id == project.sandbox_id:
+            ref = result.workspace.ref if result.workspace is not None else None
+            if ref is None or ref.id == project.sandbox_id:
                 return
-            await self._projects.update_sandbox_id(project)
+            await self._projects.update_sandbox_id(project.id, ref.id)
 
         return await VercelAIAdapter.dispatch_request(
             request,

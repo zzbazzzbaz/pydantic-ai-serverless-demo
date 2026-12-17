@@ -9,8 +9,12 @@ from app.agent.prompts import SYSTEM_PROMPT
 
 @lru_cache
 def get_socratic_agent() -> Agent:
-    agent = Agent(model=get_chat_model(), instructions=SYSTEM_PROMPT, capabilities=[
-        get_e2b_sandbox(),
-        Coder(),
-    ])
+    agent = Agent(
+        model=get_chat_model(),
+        instructions=SYSTEM_PROMPT,
+        capabilities=[
+            get_e2b_sandbox(),
+            Coder(repo_context=False),
+        ],
+    )
     return agent

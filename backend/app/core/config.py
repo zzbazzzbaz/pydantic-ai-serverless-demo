@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     logfire_token: str
 
     e2b_api_key: str
-    e2b_base_url: str
+    e2b_api_url: str
     e2b_domain: str
 
     @property

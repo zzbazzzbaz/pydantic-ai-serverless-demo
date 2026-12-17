@@ -72,7 +72,9 @@ def test_streaming_chat_persists_and_replays_history(
     conv_id = conv_resp.json()["id"]
 
     reply_text = "如果只有两次握手，客户端发出的延迟连接请求到达服务端会发生什么？"
-    with get_socratic_agent().override(model=TestModel(custom_output_text=reply_text)):
+    with get_socratic_agent().override(
+        model=TestModel(call_tools=[], custom_output_text=reply_text)
+    ):
         chat_resp = client.post(
             f"/api/v1/projects/{project_id}/conversations/{conv_id}/chat",
             json={

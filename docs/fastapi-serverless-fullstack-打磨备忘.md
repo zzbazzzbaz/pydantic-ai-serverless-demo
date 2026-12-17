@@ -39,7 +39,7 @@
 
 ## 6. 顶层目录合并：`db/` 收口进 `infra/db/`（`project-structure.md`）
 
-- `db/` 本身属于基础设施层，将 `app/db/` 下沉为 `app/infra/db/`（放 `common.py` 与 `session.py`，统一承载所有数据库连接入口如 `get_session()`、`get_conversation_store()`）；
+- `db/` 本身属于基础设施层，将 `app/db/` 下沉为 `app/infra/db/`（放 `models.py` 与 `session.py`，统一承载所有数据库连接入口如 `get_session()`、`get_conversation_store()`）；
 - `app/` 顶层仅保留清晰的三层依赖 `api → services → infra` 与两个横切基础层 `core` / `schemas`，不再出现空目录（`infra/clients/` 等按需再建）。
 
 ## 7. 后端测试策略：真 PG 集成测试替代大面积 FakeRepository（`backend-patterns.md`）

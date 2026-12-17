@@ -12,7 +12,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 
 from app.agent.agents import get_socratic_agent
-from app.agent.common import get_chat_model
+from app.agent.common import get_chat_model, get_e2b_sandbox
 from app.core.config import ENV_FILE, get_settings
 from app.infra.db.session import get_session_factory
 from app.main import app
@@ -58,6 +58,7 @@ def _clear_app_caches() -> None:
     get_settings.cache_clear()
     get_session_factory.cache_clear()
     get_chat_model.cache_clear()
+    get_e2b_sandbox.cache_clear()
     get_socratic_agent.cache_clear()
 
 
@@ -75,6 +76,9 @@ def test_database() -> Iterator[str]:
     mp.setenv("DEEPSEEK_MODEL_ID", "deepseek-chat")
     mp.setenv("LOGFIRE_TOKEN", "test-logfire-token")
     mp.setenv("LOGFIRE_SEND_TO_LOGFIRE", "false")
+    mp.setenv("E2B_API_KEY", "test-e2b-api-key")
+    mp.setenv("E2B_API_URL", "https://api.cn-beijing.sandbox.aliyuncs.com")
+    mp.setenv("E2B_DOMAIN", "cn-beijing.sandbox.aliyuncs.com")
     _clear_app_caches()
 
     alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
