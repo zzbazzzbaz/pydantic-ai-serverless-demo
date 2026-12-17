@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from app.api.deps.common import get_current_user
 from app.api.deps.services import get_conversation_service
 from app.core.exceptions import NotFoundError
-from app.db.models import User
+from app.infra.db.models import User
 from app.main import app
 
 

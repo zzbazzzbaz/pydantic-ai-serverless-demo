@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.api.deps.services import get_auth_service
 from app.core.exceptions import ConflictError, UnauthorizedError
-from app.db.models import User
+from app.infra.db.models import User
 from app.main import app
 
 

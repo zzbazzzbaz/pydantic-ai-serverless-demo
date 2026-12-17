@@ -36,3 +36,8 @@
 
 - 仅当固定值被 **2 个以上模块共享** 时再抽入 `core/constants.py`；
 - 单文件内部使用的常量直接放在该文件顶部，框架自带默认值（如 `PostgresConversationStore` 默认表前缀）不重复声明。
+
+## 6. 顶层目录合并：`db/` 收口进 `infra/db/`（`project-structure.md`）
+
+- `db/` 本身属于基础设施层，将 `app/db/` 下沉为 `app/infra/db/`（放 `models.py` 与 `session.py`，统一承载所有数据库连接入口如 `get_session()`、`get_conversation_store()`）；
+- `app/` 顶层仅保留清晰的三层依赖 `api → services → infra` 与两个横切基础层 `core` / `schemas`，不再出现空目录（`infra/clients/` 等按需再建）。

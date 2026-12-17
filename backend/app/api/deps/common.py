@@ -7,10 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.exceptions import UnauthorizedError
-from app.db.models import User
-from app.db.session import get_session
+from app.infra.db.models import User
+from app.infra.db.session import get_conversation_store, get_session
 from app.infra.repositories.users import UserRepository
-from app.infra.stores.conversations import get_conversation_store
 from app.services.auth import AuthService
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]

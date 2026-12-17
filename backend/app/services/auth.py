@@ -9,7 +9,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.db.models import User
+from app.infra.db.models import User
 from app.infra.repositories.users import UserRepository
 
 

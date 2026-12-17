@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from app.core.exceptions import NotFoundError
-from app.db.models import Project
+from app.infra.db.models import Project
 from app.infra.repositories.projects import ProjectRepository
 
 
