@@ -17,6 +17,9 @@ class Settings(BaseSettings):
 
     database_url: str
     jwt_secret_key: str
+    deepseek_base_url: str
+    deepseek_api_key: str
+    deepseek_model_id:str
 
     @property
     def sqlalchemy_database_url(self) -> str:
