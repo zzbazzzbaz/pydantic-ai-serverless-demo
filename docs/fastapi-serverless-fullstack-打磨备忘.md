@@ -22,7 +22,7 @@
 
 ## 3. API 路由目录分层（`project-structure.md`）
 
-- 将 API 基础设施（`api/deps.py`、`api/errors.py`、`api/health.py`）与业务路由隔离：
-  - 业务路由统一收口到 `app/api/v1/`；
-  - `api/v1/__init__.py` 保持空白（避免隐式导入副作用），通过显式的 `app/api/v1/router.py` 聚合子路由并统一挂载 `/api/v1` 前缀；
+- 将 API 基础设施（`api/deps/`、`api/errors.py`、`api/health.py`）与业务路由隔离：
+  - `app/api/deps/` 按职责拆分为单向无循环模块：`db.py`（`SessionDep`）→ `services.py`（各 `XxxServiceDep`）→ `auth.py`（`CurrentUserDep`），`__init__.py` 保持空白；
+  - 业务路由统一收口到 `app/api/v1/`，`api/v1/__init__.py` 保持空白，通过显式的 `app/api/v1/router.py` 聚合子路由并统一挂载 `/api/v1` 前缀；
   - `main.py` 仅挂载 `health.router` 与 `v1_router`。

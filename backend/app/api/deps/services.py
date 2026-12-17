@@ -1,23 +1,15 @@
 from typing import Annotated
 
 from fastapi import Depends
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps.db import SessionDep
 from app.core.config import get_settings
-from app.db.models import User
-from app.db.session import get_session
 from app.infra.repositories.conversations import ConversationStoreRepository
 from app.infra.repositories.projects import ProjectRepository
 from app.infra.repositories.users import UserRepository
 from app.services.auth import AuthService
 from app.services.conversations import ConversationService
-from app.services.exceptions import UnauthorizedError
 from app.services.projects import ProjectService
-
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
-_bearer_scheme = HTTPBearer(auto_error=False)
-BearerCredsDep = Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)]
 
 
 def get_auth_service(session: SessionDep) -> AuthService:
@@ -25,15 +17,6 @@ def get_auth_service(session: SessionDep) -> AuthService:
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
-
-
-async def get_current_user(creds: BearerCredsDep, auth: AuthServiceDep) -> User:
-    if creds is None:
-        raise UnauthorizedError("missing bearer token")
-    return await auth.authenticate_token(creds.credentials)
-
-
-CurrentUserDep = Annotated[User, Depends(get_current_user)]
 
 
 def get_project_service(session: SessionDep) -> ProjectService:

@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_auth_service
+from app.api.deps.services import get_auth_service
 from app.db.models import User
 from app.main import app
 from app.services.exceptions import ConflictError, UnauthorizedError

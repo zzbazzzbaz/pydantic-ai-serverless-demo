@@ -2,7 +2,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response, status
 
-from app.api.deps import ConversationServiceDep, CurrentUserDep
+from app.api.deps.auth import CurrentUserDep
+from app.api.deps.services import ConversationServiceDep
 from app.schemas.conversations import (
     ConversationCreate,
     ConversationDetail,
