@@ -15,6 +15,12 @@ def test_health_ok(client: TestClient) -> None:
     assert resp.json() == {"status": "ok"}
 
 
+def test_pre_freeze_ok(client: TestClient) -> None:
+    resp = client.post("/pre-freeze")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
+
+
 def test_settings_reject_missing_required_vars(monkeypatch: pytest.MonkeyPatch) -> None:
     for key in (
         "DATABASE_URL",

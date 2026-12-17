@@ -48,3 +48,10 @@
   - **数据库用真的**：使用独立的 `TEST_DATABASE_URL`（专用测试账号，仅授 `CREATEDB`，与开发库隔离），在 `conftest.py` 的 `session` 级 fixture 中执行「`DROP DATABASE IF EXISTS ... WITH (FORCE)` → `CREATE DATABASE` → `alembic upgrade head` → `yield` → `DROP DATABASE IF EXISTS ... WITH (FORCE)`」；
   - **外部付费/不可控服务用替身**：LLM 使用 Pydantic AI 原生 `TestModel` + `agent.override(...)`，不消耗真实 Token 且保证测试确定性；
   - **`session.py` 使用 `@lru_cache` 懒加载 `get_session_factory()`**：避免模块 `import` 时把连接锁死在 `.env` 开发库，方便测试 fixture 切换 `DATABASE_URL` 后清缓存生效。
+
+## 8. 阿里云 FC 3.0 + Logfire 可观测刷盘（`backend-patterns.md`）
+
+- **职责分离**：Logfire 仅用于采集 Agent 链路（`logfire.instrument_pydantic_ai()` + `dispatch_request(..., metadata={user_id, project_id, conversation_id})`），不启用 FastAPI HTTP 自动采集，普通后端请求日志交由阿里云 SLS。
+- **使用 FC 3.0 原生 `PreFreeze` 钩子替代业务层 `BackgroundTask`**：
+  - Starlette 的 `StreamingResponse` 在发送完 `more_body=False`（HTTP 结束包）之后才执行 `response.background`，在 Serverless 环境中存在 CPU 已被冻结导致刷盘中断的风险；
+  - 统一暴露 `POST /pre-freeze`（内部 `await asyncio.to_thread(logfire.force_flush)`）并在 FC 3.0 配置 `PreFreeze` 生命周期回调，既零侵入业务代码、不增加流式接口尾部延迟，又在迁移至普通服务器时无需修改代码。
