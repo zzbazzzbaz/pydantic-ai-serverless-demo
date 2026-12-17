@@ -1,22 +1,18 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
+from pydantic_ai.conversation_store import Conversation, ConversationStore
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 
 from app.core.constants import DEFAULT_CONVERSATION_TITLE
 from app.core.exceptions import NotFoundError
 from app.infra.repositories.projects import ProjectRepository
-from app.infra.stores.conversations import ConversationStoreAdapter
 from app.schemas.conversations import ConversationDetail, ConversationSummary
 
 
 class ConversationService:
-    def __init__(
-        self,
-        projects: ProjectRepository,
-        conversations: ConversationStoreAdapter,
-    ) -> None:
+    def __init__(self, projects: ProjectRepository, store: ConversationStore) -> None:
         self._projects = projects
-        self._conversations = conversations
+        self._store = store
 
     async def _require_project(self, user_id: UUID, project_id: UUID) -> None:
         project = await self._projects.get_for_user(project_id, user_id)
@@ -27,7 +23,7 @@ class ConversationService:
         self, user_id: UUID, project_id: UUID
     ) -> list[ConversationSummary]:
         await self._require_project(user_id, project_id)
-        records = await self._conversations.list_by_project(project_id)
+        records = await self._store.list_conversations(scope=str(project_id))
         return [
             ConversationSummary(
                 id=record.conversation_id,
@@ -42,12 +38,15 @@ class ConversationService:
         self, user_id: UUID, project_id: UUID, title: str | None = None
     ) -> ConversationSummary:
         await self._require_project(user_id, project_id)
-        record = await self._conversations.create_in_project(
-            project_id, title or DEFAULT_CONVERSATION_TITLE
+        conversation_id = str(uuid4())
+        scope = str(project_id)
+        await self._store.save(Conversation(conversation_id=conversation_id), scope=scope)
+        record = await self._store.update(
+            conversation_id, title=title or DEFAULT_CONVERSATION_TITLE, scope=scope
         )
         return ConversationSummary(
             id=record.conversation_id,
-            project_id=str(project_id),
+            project_id=scope,
             title=record.title or DEFAULT_CONVERSATION_TITLE,
             updated_at=record.updated_at,
         )
@@ -56,17 +55,18 @@ class ConversationService:
         self, user_id: UUID, project_id: UUID, conversation_id: str
     ) -> ConversationDetail:
         await self._require_project(user_id, project_id)
-        loaded = await self._conversations.load_in_project(project_id, conversation_id)
-        if loaded is None:
+        scope = str(project_id)
+        conversation = await self._store.load(conversation_id, scope=scope)
+        record = await self._store.read_record(conversation_id)
+        if conversation is None or record is None or record.scope != scope:
             raise NotFoundError(f"conversation {conversation_id} not found")
-        record, conversation = loaded
         ui_messages = [
             msg.model_dump(mode="json", by_alias=True)
             for msg in VercelAIAdapter.dump_messages(conversation.messages, sdk_version=6)
         ]
         return ConversationDetail(
             id=record.conversation_id,
-            project_id=str(project_id),
+            project_id=scope,
             title=record.title or DEFAULT_CONVERSATION_TITLE,
             updated_at=record.updated_at,
             ui_messages=ui_messages,
@@ -76,4 +76,4 @@ class ConversationService:
         self, user_id: UUID, project_id: UUID, conversation_id: str
     ) -> None:
         await self._require_project(user_id, project_id)
-        await self._conversations.delete_in_project(project_id, conversation_id)
+        await self._store.delete(conversation_id, scope=str(project_id))
