@@ -18,11 +18,15 @@ def get_chat_model() -> OpenAIChatModel:
 
 
 @lru_cache
-def get_e2b_sandbox() -> E2BSandbox:
+def get_e2b_client() -> e2b.E2B:
     settings = get_settings()
-    client = e2b.E2B(
+    return e2b.E2B(
         api_key=settings.e2b_api_key,
         api_url=settings.e2b_api_url,
         domain=settings.e2b_domain,
     )
-    return E2BSandbox(client=client, template="code-interpreter-v1", sandbox_timeout=600)
+
+
+@lru_cache
+def get_e2b_sandbox() -> E2BSandbox:
+    return E2BSandbox(client=get_e2b_client(), template="code-interpreter-v1", sandbox_timeout=600)

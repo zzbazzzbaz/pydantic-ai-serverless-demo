@@ -10,10 +10,10 @@ class ProjectService:
         self._projects = projects
 
     async def list_projects(self, user_id: UUID) -> list[Project]:
-        return await self._projects.list_by_user(user_id)
+        return await self._projects.list(user_id)
 
     async def get_project(self, user_id: UUID, project_id: UUID) -> Project:
-        project = await self._projects.get_for_user(project_id, user_id)
+        project = await self._projects.get(project_id, user_id)
         if project is None:
             raise NotFoundError(f"project {project_id} not found")
         return project
