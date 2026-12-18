@@ -1,4 +1,3 @@
-from typing import Any
 from uuid import UUID, uuid4
 
 import e2b
@@ -9,7 +8,7 @@ from pydantic_ai.workspaces import WorkspaceRef
 
 from app.agent.agents import get_socratic_agent
 from app.agent.common import get_e2b_client
-from app.core.exceptions import NotFoundError, ConflictError
+from app.core.exceptions import ConflictError, NotFoundError
 from app.infra.db.models import Project
 from app.infra.repositories.projects import ProjectRepository
 from app.schemas.conversations import ConversationDetail, ConversationSummary
@@ -30,7 +29,7 @@ class ConversationService:
         self._store = store
 
     async def _require_project(self, user_id: UUID, project_id: UUID) -> Project:
-        project = await self._projects.get(project_id, user_id)
+        project = await self._projects.get_project(project_id, user_id)
         if project is None:
             raise NotFoundError(f"project {project_id} not found")
         return project
@@ -43,10 +42,35 @@ class ConversationService:
                 return project.sandbox_id
             except e2b.NotFoundException:
                 stale_sandbox_id = project.sandbox_id
-        return await self._projects.get_or_create_sandbox(project.id, user_id, _create_sandbox, stale_sandbox_id)
+        return await self._projects.get_or_create_sandbox(
+            project.id, user_id, _create_sandbox, stale_sandbox_id
+        )
+
+    async def stream_chat(
+        self, user_id: UUID, project_id: UUID, conversation_id: str, request: Request
+    ) -> Response:
+        project = await self._require_project(user_id, project_id)
+        if not await self._projects.try_lock(conversation_id):
+            raise ConflictError(f"conversation {conversation_id} is busy")
+        sandbox_id = await self._ensure_sandbox(user_id, project)
+        workspace = WorkspaceRef(provider="e2b", id=sandbox_id) if sandbox_id else None
+        return await VercelAIAdapter.dispatch_request(
+            request,
+            agent=get_socratic_agent(),
+            sdk_version=6,
+            conversation_id=conversation_id,
+            conversation_store=self._store,
+            conversation_scope=str(project_id),
+            workspace=workspace,
+            metadata={
+                "user_id": str(user_id),
+                "project_id": str(project_id),
+                "conversation_id": conversation_id,
+            },
+        )
 
     async def list_conversations(
-            self, user_id: UUID, project_id: UUID
+        self, user_id: UUID, project_id: UUID
     ) -> list[ConversationSummary]:
         await self._require_project(user_id, project_id)
         records = await self._store.list_conversations(scope=str(project_id))
@@ -61,7 +85,7 @@ class ConversationService:
         ]
 
     async def create_conversation(
-            self, user_id: UUID, project_id: UUID, title: str | None = None
+        self, user_id: UUID, project_id: UUID, title: str | None = None
     ) -> ConversationSummary:
         await self._require_project(user_id, project_id)
         conversation_id = str(uuid4())
@@ -78,7 +102,7 @@ class ConversationService:
         )
 
     async def get_conversation(
-            self, user_id: UUID, project_id: UUID, conversation_id: str
+        self, user_id: UUID, project_id: UUID, conversation_id: str
     ) -> ConversationDetail:
         await self._require_project(user_id, project_id)
         scope = str(project_id)
@@ -98,33 +122,8 @@ class ConversationService:
             ui_messages=ui_messages,
         )
 
-    async def stream_chat(
-            self, user_id: UUID, project_id: UUID, conversation_id: str, request: Request
-    ) -> Response:
-        project = await self._require_project(user_id, project_id)
-        if not await self._projects.try_lock(conversation_id):
-            raise ConflictError(f"conversation {conversation_id} is busy")
-        sandbox_id = await self._ensure_sandbox(user_id, project)
-        workspace = (
-            WorkspaceRef(provider="e2b", id=sandbox_id) if sandbox_id else None
-        )
-        return await VercelAIAdapter.dispatch_request(
-            request,
-            agent=get_socratic_agent(),
-            sdk_version=6,
-            conversation_id=conversation_id,
-            conversation_store=self._store,
-            conversation_scope=str(project_id),
-            workspace=workspace,
-            metadata={
-                "user_id": str(user_id),
-                "project_id": str(project_id),
-                "conversation_id": conversation_id,
-            },
-        )
-
     async def delete_conversation(
-            self, user_id: UUID, project_id: UUID, conversation_id: str
+        self, user_id: UUID, project_id: UUID, conversation_id: str
     ) -> None:
         await self._require_project(user_id, project_id)
         await self._store.delete(conversation_id, scope=str(project_id))

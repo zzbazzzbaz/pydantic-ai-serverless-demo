@@ -1,6 +1,7 @@
-from uuid import UUID
 from collections.abc import Awaitable, Callable
-from sqlalchemy import select, update, func
+from uuid import UUID
+
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infra.db.models import Project
@@ -17,12 +18,12 @@ class ProjectRepository:
         )
         return list(result.all())
 
-    async def get(self, project_id: UUID, user_id: UUID) -> Project | None:
+    async def get_project(self, project_id: UUID, user_id: UUID) -> Project | None:
         return await self._session.scalar(
             select(Project).where(Project.id == project_id, Project.user_id == user_id)
         )
 
-    async def add(self, project: Project) -> Project:
+    async def add_project(self, project: Project) -> Project:
         self._session.add(project)
         await self._session.flush()
         await self._session.refresh(project)
@@ -41,14 +42,17 @@ class ProjectRepository:
         return bool(acquired)
 
     async def get_or_create_sandbox(
-            self,
-            project_id: UUID,
-            user_id: UUID,
-            create_sandbox: Callable[[], Awaitable[str]],
-            stale_sandbox_id: str | None = None) -> str | None:
+        self,
+        project_id: UUID,
+        user_id: UUID,
+        create_sandbox: Callable[[], Awaitable[str]],
+        stale_sandbox_id: str | None = None,
+    ) -> str | None:
         async with get_session_factory().begin() as session:
             project = await session.scalar(
-                select(Project).where(Project.id == project_id, Project.user_id == user_id).with_for_update()
+                select(Project)
+                .where(Project.id == project_id, Project.user_id == user_id)
+                .with_for_update()
             )
             if project is None:
                 return None

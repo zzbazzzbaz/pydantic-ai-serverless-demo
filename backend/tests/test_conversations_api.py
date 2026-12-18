@@ -1,9 +1,13 @@
+import asyncio
 import json
 
+import asyncpg
+import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai.models.test import TestModel
 
 from app.agent.agents import get_socratic_agent
+from app.services.conversations import ConversationService
 
 
 def _extract_streamed_text(sse_body: str) -> str:
@@ -15,7 +19,7 @@ def _extract_streamed_text(sse_body: str) -> str:
         if payload == "[DONE]":
             continue
         event = json.loads(payload)
-        if event.get("type") == "text-delta":
+        if event.get_project("type") == "text-delta":
             chunks.append(event["delta"])
     return "".join(chunks)
 
@@ -60,8 +64,13 @@ def test_conversation_crud(client: TestClient, auth_headers: dict[str, str]) -> 
 
 
 def test_streaming_chat_persists_and_replays_history(
-    client: TestClient, auth_headers: dict[str, str]
+    client: TestClient, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    async def _no_sandbox(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(ConversationService, "_ensure_sandbox", _no_sandbox)
+
     project_id = _create_project(client, auth_headers, name="苏格拉底对话项目")
     conv_resp = client.post(
         f"/api/v1/projects/{project_id}/conversations",
@@ -102,6 +111,44 @@ def test_streaming_chat_persists_and_replays_history(
     ui_messages = detail.json()["ui_messages"]
     assert [msg["role"] for msg in ui_messages] == ["user", "assistant"]
     assert any(
-        part.get("type") == "text" and reply_text in part.get("text", "")
+        part.get_project("type") == "text" and reply_text in part.get_project("text", "")
         for part in ui_messages[1]["parts"]
     )
+
+
+async def test_streaming_chat_rejects_concurrent_run_with_409(
+    client: TestClient, auth_headers: dict[str, str], test_database: str
+) -> None:
+    project_id = _create_project(client, auth_headers, name="并发锁项目")
+    conv_resp = client.post(
+        f"/api/v1/projects/{project_id}/conversations",
+        json={"title": "并发测试"},
+        headers=auth_headers,
+    )
+    assert conv_resp.status_code == 201
+    conv_id = conv_resp.json()["id"]
+
+    conn = await asyncpg.connect(test_database)
+    try:
+        async with conn.transaction():
+            locked = await conn.fetchval("SELECT pg_try_advisory_xact_lock(hashtext($1))", conv_id)
+            assert locked is True
+            resp = await asyncio.to_thread(
+                client.post,
+                f"/api/v1/projects/{project_id}/conversations/{conv_id}/chat",
+                json={
+                    "id": conv_id,
+                    "trigger": "submit-message",
+                    "messages": [
+                        {
+                            "id": "msg-1",
+                            "role": "user",
+                            "parts": [{"type": "text", "text": "并发消息"}],
+                        }
+                    ],
+                },
+                headers=auth_headers,
+            )
+            assert resp.status_code == 409
+    finally:
+        await conn.close()
