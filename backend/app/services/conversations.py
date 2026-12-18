@@ -28,7 +28,7 @@ class ConversationService:
         return project
 
     async def list_conversations(
-            self, user_id: UUID, project_id: UUID
+        self, user_id: UUID, project_id: UUID
     ) -> list[ConversationSummary]:
         await self._require_project(user_id, project_id)
         records = await self._store.list_conversations(scope=str(project_id))
@@ -43,7 +43,7 @@ class ConversationService:
         ]
 
     async def create_conversation(
-            self, user_id: UUID, project_id: UUID, title: str | None = None
+        self, user_id: UUID, project_id: UUID, title: str | None = None
     ) -> ConversationSummary:
         await self._require_project(user_id, project_id)
         conversation_id = str(uuid4())
@@ -60,7 +60,7 @@ class ConversationService:
         )
 
     async def get_conversation(
-            self, user_id: UUID, project_id: UUID, conversation_id: str
+        self, user_id: UUID, project_id: UUID, conversation_id: str
     ) -> ConversationDetail:
         await self._require_project(user_id, project_id)
         scope = str(project_id)
@@ -81,7 +81,7 @@ class ConversationService:
         )
 
     async def stream_chat(
-            self, user_id: UUID, project_id: UUID, conversation_id: str, request: Request
+        self, user_id: UUID, project_id: UUID, conversation_id: str, request: Request
     ) -> Response:
         project = await self._require_project(user_id, project_id)
         workspace = (
@@ -111,7 +111,7 @@ class ConversationService:
         )
 
     async def delete_conversation(
-            self, user_id: UUID, project_id: UUID, conversation_id: str
+        self, user_id: UUID, project_id: UUID, conversation_id: str
     ) -> None:
         await self._require_project(user_id, project_id)
         await self._store.delete(conversation_id, scope=str(project_id))

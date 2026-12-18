@@ -38,6 +38,14 @@ async function loadProjects() {
   }
 }
 
+async function refreshProjects() {
+  try {
+    projects.value = await listProjects()
+  } catch {
+    // keep current list on silent refresh failure
+  }
+}
+
 async function loadConversations(projectId: string) {
   error.value = null
   try {
@@ -201,6 +209,7 @@ onMounted(async () => {
         :project-name="activeProject.name"
         :sandbox-id="activeProject.sandbox_id"
         :conversation-id="activeConversationId"
+        @sandbox-updated="refreshProjects"
       />
       <div v-else-if="activeProject" class="placeholder">
         <h2>{{ activeProject.name }}</h2>

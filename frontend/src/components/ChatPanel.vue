@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Chat } from '@ai-sdk/vue'
-import { DefaultChatTransport, type UIMessage } from 'ai'
+import { DefaultChatTransport, isToolUIPart, getToolName, type UIMessage } from 'ai'
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { getConversation } from '@/api/conversations'
 import { ApiError, getApiBaseUrl, getStoredToken } from '@/api/http'
@@ -10,6 +10,10 @@ const props = defineProps<{
   projectName: string
   sandboxId: string | null
   conversationId: string
+}>()
+
+const emit = defineEmits<{
+  'sandbox-updated': []
 }>()
 
 const chat = shallowRef<Chat<UIMessage> | null>(null)
@@ -35,6 +39,11 @@ function buildChat(initialMessages: UIMessage[]): Chat<UIMessage> {
         return token ? { Authorization: `Bearer ${token}` } : {}
       },
     }),
+    onFinish: ({ message }) => {
+      if (!props.sandboxId && message.parts.some((part) => isToolUIPart(part))) {
+        emit('sandbox-updated')
+      }
+    },
   })
 }
 
@@ -86,13 +95,39 @@ function handleStop() {
   void chat.value?.stop()
 }
 
-function extractText(message: UIMessage): string {
-  return message.parts
-    .filter(
-      (part): part is Extract<UIMessage['parts'][number], { type: 'text' }> => part.type === 'text',
-    )
-    .map((part) => part.text)
-    .join('')
+type MessagePart = UIMessage['parts'][number]
+
+function isToolPart(part: MessagePart) {
+  return isToolUIPart(part)
+}
+
+function toolDisplayName(part: MessagePart): string {
+  if (!isToolUIPart(part)) return ''
+  return getToolName(part)
+}
+
+function toolStateLabel(state: string): string {
+  switch (state) {
+    case 'input-streaming':
+    case 'input-available':
+      return '执行中'
+    case 'output-available':
+      return '已完成'
+    case 'output-error':
+      return '执行出错'
+    default:
+      return state
+  }
+}
+
+function formatPayload(value: unknown): string {
+  if (value === undefined || value === null) return ''
+  if (typeof value === 'string') return value
+  try {
+    return JSON.stringify(value, null, 2)
+  } catch {
+    return String(value)
+  }
 }
 </script>
 
@@ -122,7 +157,37 @@ function extractText(message: UIMessage): string {
       >
         <div class="bubble">
           <div class="role-label">{{ message.role === 'user' ? '我' : '苏格拉底助教' }}</div>
-          <div class="bubble-text">{{ extractText(message) }}</div>
+          <div class="parts-stack">
+            <template v-for="(part, index) in message.parts" :key="`${message.id}-${index}`">
+              <div v-if="part.type === 'text' && part.text" class="bubble-text">
+                {{ part.text }}
+              </div>
+              <details
+                v-else-if="isToolPart(part)"
+                class="tool-card"
+                :class="`state-${part.state}`"
+              >
+                <summary class="tool-summary">
+                  <span class="tool-name">🛠 {{ toolDisplayName(part) }}</span>
+                  <span class="tool-badge">{{ toolStateLabel(part.state) }}</span>
+                </summary>
+                <div class="tool-body">
+                  <div v-if="'input' in part && part.input !== undefined" class="tool-section">
+                    <div class="tool-section-title">输入</div>
+                    <pre class="tool-pre">{{ formatPayload(part.input) }}</pre>
+                  </div>
+                  <div v-if="'output' in part && part.output !== undefined" class="tool-section">
+                    <div class="tool-section-title">输出</div>
+                    <pre class="tool-pre">{{ formatPayload(part.output) }}</pre>
+                  </div>
+                  <div v-if="'errorText' in part && part.errorText" class="tool-section">
+                    <div class="tool-section-title">错误</div>
+                    <pre class="tool-pre error">{{ part.errorText }}</pre>
+                  </div>
+                </div>
+              </details>
+            </template>
+          </div>
         </div>
       </div>
     </div>
@@ -244,6 +309,92 @@ function extractText(message: UIMessage): string {
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.parts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tool-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.tool-card.state-output-error {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.tool-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  cursor: pointer;
+  user-select: none;
+  font-weight: 500;
+}
+
+.tool-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.tool-badge {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.tool-card.state-output-available .tool-badge {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.tool-card.state-output-error .tool-badge {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.tool-body {
+  border-top: 1px solid var(--border);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tool-section-title {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.tool-pre {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-x: auto;
+  max-height: 240px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.tool-pre.error {
+  background: #450a0a;
+  color: #fecaca;
 }
 
 .error-bar {
