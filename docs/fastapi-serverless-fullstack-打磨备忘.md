@@ -52,6 +52,8 @@
 ## 8. 阿里云 FC 3.0 + Logfire 可观测刷盘（`backend-patterns.md`）
 
 - **职责分离**：Logfire 仅用于采集 Agent 链路（`logfire.instrument_pydantic_ai()` + `dispatch_request(..., metadata={user_id, project_id, conversation_id})`），不启用 FastAPI HTTP 自动采集，普通后端请求日志交由阿里云 SLS。
-- **使用 FC 3.0 原生 `PreFreeze` 钩子替代业务层 `BackgroundTask`**：
-  - Starlette 的 `StreamingResponse` 在发送完 `more_body=False`（HTTP 结束包）之后才执行 `response.background`，在 Serverless 环境中存在 CPU 已被冻结导致刷盘中断的风险；
-  - 统一暴露 `POST /pre-freeze`（内部 `await asyncio.to_thread(logfire.force_flush)`）并在 FC 3.0 配置 `PreFreeze` 生命周期回调，既零侵入业务代码、不增加流式接口尾部延迟，又在迁移至普通服务器时无需修改代码。
+- **FC 3.0 生命周期钩子实测结论（重要）**：
+  - 阿里云 **FC 3.0 已移除 `PreFreeze` 回调**（`alibabacloud_fc20230330.models.InstanceLifecycleConfig` 仅保留 `initializer` 与 `pre_stop`），但请求结束后实例 CPU 仍会立即冻结，而 `PreStop` 仅在实例缩容销毁前触发（`GET /pre-stop`）；
+  - 因此需要**两层兜底**：
+    1. 在 SSE 流式响应结束/取消收尾的 `finally`（HTTP 最终包尚未关闭、CPU 尚未冻结前）执行带短超时的 `logfire.force_flush()`，确保单次对话结束后 Span 立即上报；
+    2. 暴露 `GET /pre-stop` 并配置 FC 3.0 `instanceLifecycleConfig.preStop` 回调，在实例销毁前兜底刷出残留缓冲，迁移至普通服务器时零侵入。

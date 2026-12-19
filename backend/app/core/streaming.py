@@ -11,7 +11,8 @@
     向 HTTP 响应流（consumer）转发分片。当客户端断连打断 consumer 时，在 `finally` 中
     触发 `cancellation_token.cancel()`，并用 `anyio.CancelScope(shield=True)` 提供短暂
     宽限窗口等待 producer 执行完 `on_cancel` 落库，避免 Serverless（FC 3.0）提前释放
-    数据库连接池或冻结实例；超时仍未退出时再强杀兜底。
+    数据库连接池或冻结实例；超时仍未退出时再强杀兜底。流结束或取消收尾时顺带触发
+    `logfire.force_flush()`，确保 OTLP Span 在 FC 3.0 冻结 CPU 前完成上报。
 """
 
 import asyncio
@@ -20,12 +21,23 @@ from contextlib import suppress
 from typing import Any
 
 import anyio
+import logfire
 from fastapi import Response
 from fastapi.responses import StreamingResponse
 from pydantic_ai import CancellationToken
 
 DEFAULT_CANCEL_GRACE_SECONDS = 3.0
+LOGFIRE_FLUSH_TIMEOUT_MS = 2000
 _STREAM_END = object()
+
+
+async def _flush_logfire() -> None:
+    with anyio.CancelScope(
+        shield=True,
+        deadline=anyio.current_time() + LOGFIRE_FLUSH_TIMEOUT_MS / 1000 + 0.5,
+    ):
+        with suppress(Exception):
+            await asyncio.to_thread(logfire.force_flush, LOGFIRE_FLUSH_TIMEOUT_MS)
 
 
 async def _detach_stream(
@@ -62,6 +74,7 @@ async def _detach_stream(
                 task.cancel()
                 with anyio.CancelScope(shield=True), suppress(asyncio.CancelledError):
                     await task
+        await _flush_logfire()
 
 
 def detach_streaming_response(

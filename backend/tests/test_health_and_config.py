@@ -15,8 +15,8 @@ def test_health_ok(client: TestClient) -> None:
     assert resp.json() == {"status": "ok"}
 
 
-def test_pre_freeze_ok(client: TestClient) -> None:
-    resp = client.post("/pre-freeze")
+def test_pre_stop_ok(client: TestClient) -> None:
+    resp = client.get("/pre-stop")
     assert resp.status_code == 200
     assert resp.json() == {"status": "ok"}
 
