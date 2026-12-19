@@ -45,7 +45,7 @@
 ## 7. 后端测试策略：真 PG 集成测试替代大面积 FakeRepository（`backend-patterns.md`）
 
 - 对重数据库与框架集成的 FastAPI + Pydantic AI 后端，优先采用**测试奖杯（Testing Trophy）**策略而非大面积手写 `FakeRepository`：
-  - **数据库用真的**：使用独立的 `TEST_DATABASE_URL`（专用测试账号，仅授 `CREATEDB`，与开发库隔离），在 `conftest.py` 的 `session` 级 fixture 中执行「`DROP DATABASE IF EXISTS ... WITH (FORCE)` → `CREATE DATABASE` → `alembic upgrade head` → `yield` → `DROP DATABASE IF EXISTS ... WITH (FORCE)`」；
+  - **数据库用真的**：本地使用独立的 `TEST_DATABASE_URL`（专用测试账号，仅授 `CREATEDB`，与开发库隔离），CI 中使用 GitHub Actions 原生 `services: postgres:17` 容器覆盖 `TEST_DATABASE_URL`（既跑真 PG 17 集成测试又完全不碰生产数据库且无跨洋延迟）；在 `conftest.py` 的 `session` 级 fixture 中执行「`DROP DATABASE IF EXISTS ... WITH (FORCE)` → `CREATE DATABASE` → `alembic upgrade head` → `yield` → `DROP DATABASE IF EXISTS ... WITH (FORCE)`」；
   - **外部付费/不可控服务用替身**：LLM 使用 Pydantic AI 原生 `TestModel` + `agent.override(...)`，不消耗真实 Token 且保证测试确定性；
   - **`session.py` 使用 `@lru_cache` 懒加载 `get_session_factory()`**：避免模块 `import` 时把连接锁死在 `.env` 开发库，方便测试 fixture 切换 `DATABASE_URL` 后清缓存生效。
 
