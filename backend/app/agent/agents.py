@@ -11,6 +11,7 @@ from app.agent.tools.quiz import ask_understanding_quiz
 @lru_cache
 def get_socratic_agent() -> Agent[object, str | DeferredToolRequests]:
     agent = Agent(
+        name="socratic_tutor",
         model=get_chat_model(),
         instructions=get_socratic_prompt(),
         output_type=[str, DeferredToolRequests],

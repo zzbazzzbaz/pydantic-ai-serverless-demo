@@ -5,6 +5,8 @@ from fastapi import Request, Response
 from pydantic_ai.conversation_store import Conversation, ConversationStore
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.workspaces import WorkspaceRef
+from pydantic_ai_harness import StepPersistence
+from pydantic_ai_harness.step_persistence import StepStore
 
 from app.agent.agents import get_socratic_agent
 from app.agent.common import get_e2b_client
@@ -25,9 +27,15 @@ async def _create_sandbox() -> str:
 
 
 class ConversationService:
-    def __init__(self, projects: ProjectRepository, store: ConversationStore) -> None:
+    def __init__(
+        self,
+        projects: ProjectRepository,
+        conversation_store: ConversationStore,
+        step_store: StepStore,
+    ) -> None:
         self._projects = projects
-        self._store = store
+        self._conversation_store = conversation_store
+        self._step_store = step_store
 
     async def _require_project(self, user_id: UUID, project_id: UUID) -> Project:
         project = await self._projects.get_project(project_id, user_id)
@@ -55,27 +63,33 @@ class ConversationService:
             raise ConflictError(f"conversation {conversation_id} is busy")
         sandbox_id = await self._ensure_sandbox(user_id, project)
         workspace = WorkspaceRef(provider="e2b", id=sandbox_id) if sandbox_id else None
+        metadata = {
+            "user_id": str(user_id),
+            "project_id": str(project_id),
+            "conversation_id": conversation_id,
+            "prompt_version": PROMPT_VERSION,
+        }
         return await VercelAIAdapter.dispatch_request(
             request,
             agent=get_socratic_agent(),
             sdk_version=6,
             conversation_id=conversation_id,
-            conversation_store=self._store,
+            conversation_store=self._conversation_store,
             conversation_scope=str(project_id),
             workspace=workspace,
-            metadata={
-                "user_id": str(user_id),
-                "project_id": str(project_id),
-                "conversation_id": conversation_id,
-                "prompt_version": PROMPT_VERSION,
-            },
+            capabilities=[
+                StepPersistence(
+                    store=self._step_store,
+                ),
+            ],
+            metadata=metadata,
         )
 
     async def list_conversations(
         self, user_id: UUID, project_id: UUID
     ) -> list[ConversationSummary]:
         await self._require_project(user_id, project_id)
-        records = await self._store.list_conversations(scope=str(project_id))
+        records = await self._conversation_store.list_conversations(scope=str(project_id))
         return [
             ConversationSummary(
                 id=record.conversation_id,
@@ -92,8 +106,10 @@ class ConversationService:
         await self._require_project(user_id, project_id)
         conversation_id = str(uuid4())
         scope = str(project_id)
-        await self._store.save(Conversation(conversation_id=conversation_id), scope=scope)
-        record = await self._store.update(
+        await self._conversation_store.save(
+            Conversation(conversation_id=conversation_id), scope=scope
+        )
+        record = await self._conversation_store.update(
             conversation_id, title=title or DEFAULT_CONVERSATION_TITLE, scope=scope
         )
         return ConversationSummary(
@@ -108,8 +124,8 @@ class ConversationService:
     ) -> ConversationDetail:
         await self._require_project(user_id, project_id)
         scope = str(project_id)
-        conversation = await self._store.load(conversation_id, scope=scope)
-        record = await self._store.read_record(conversation_id)
+        conversation = await self._conversation_store.load(conversation_id, scope=scope)
+        record = await self._conversation_store.read_record(conversation_id)
         if conversation is None or record is None or record.scope != scope:
             raise NotFoundError(f"conversation {conversation_id} not found")
         ui_messages = [
@@ -128,4 +144,4 @@ class ConversationService:
         self, user_id: UUID, project_id: UUID, conversation_id: str
     ) -> None:
         await self._require_project(user_id, project_id)
-        await self._store.delete(conversation_id, scope=str(project_id))
+        await self._conversation_store.delete(conversation_id, scope=str(project_id))

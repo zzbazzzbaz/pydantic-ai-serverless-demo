@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from app.api.deps.common import ConversationStoreDep, SessionDep
+from app.api.deps.common import ConversationStoreDep, SessionDep, StepStoreDep
 from app.core.config import get_settings
 from app.infra.repositories.projects import ProjectRepository
 from app.infra.repositories.users import UserRepository
@@ -26,9 +26,9 @@ ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 
 
 def get_conversation_service(
-    session: SessionDep, store: ConversationStoreDep
+    session: SessionDep, conversation_store: ConversationStoreDep, step_store: StepStoreDep
 ) -> ConversationService:
-    return ConversationService(ProjectRepository(session), store)
+    return ConversationService(ProjectRepository(session), conversation_store, step_store)
 
 
 ConversationServiceDep = Annotated[ConversationService, Depends(get_conversation_service)]

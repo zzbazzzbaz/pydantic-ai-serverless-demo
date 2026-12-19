@@ -2,7 +2,6 @@ from collections.abc import AsyncIterator
 from functools import lru_cache
 
 import asyncpg
-from pydantic_ai_harness.conversation_store import PostgresConversationStore
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -20,9 +19,10 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
-async def get_conversation_store() -> AsyncIterator[PostgresConversationStore]:
-    conn = await asyncpg.connect(get_settings().database_url)
-    try:
-        yield PostgresConversationStore(connection=conn)
-    finally:
-        await conn.close()
+async def get_pg_pool() -> AsyncIterator[asyncpg.Pool]:
+    async with asyncpg.create_pool(
+        get_settings().database_url,
+        min_size=1,
+        max_size=2,
+    ) as pool:
+        yield pool
