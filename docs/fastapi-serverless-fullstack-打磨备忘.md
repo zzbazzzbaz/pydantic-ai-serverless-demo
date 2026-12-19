@@ -57,3 +57,52 @@
   - 因此需要**两层兜底**：
     1. 在 SSE 流式响应结束/取消收尾的 `finally`（HTTP 最终包尚未关闭、CPU 尚未冻结前）执行带短超时的 `logfire.force_flush()`，确保单次对话结束后 Span 立即上报；
     2. 暴露 `GET /pre-stop` 并配置 FC 3.0 `instanceLifecycleConfig.preStop` 回调，在实例销毁前兜底刷出残留缓冲，迁移至普通服务器时零侵入。
+
+
+## 9. 标准 `postgresql://` DSN 统一真源（`backend-patterns.md`）
+
+- 根 `.env` 的 `DATABASE_URL` 统一使用标准 `postgresql://...`，不再写 SQLAlchemy 专有的 `postgresql+asyncpg://...`；
+- 在 `app/core/config.py` 的 `Settings` 中通过 `@property def sqlalchemy_database_url` 自动转换为 `postgresql+asyncpg://...` 供 SQLAlchemy 与 Alembic 使用；
+- 同一份配置同时兼容 SQLAlchemy、原生 `asyncpg`（如 `PostgresConversationStore`、`PostgresStepStore`）以及 `psql` 命令行工具。
+
+## 10. Serverless 按请求临时 `asyncpg.Pool` 与 `infra/db` 分层底线（`backend-patterns.md`）
+
+- 当第三方库要求传入 `asyncpg.Pool` 而非 SQLAlchemy Session 时，Serverless 下**不能创建模块级全局长连接池**（容器冻结会产生半开连接并耗尽数据库 `max_connections`）：
+  - 在 `app/infra/db/session.py` 提供纯 async generator `get_pg_pool()`，内部使用 `async with asyncpg.create_pool(get_settings().database_url, min_size=1, max_size=2) as pool: yield pool`（注意：不要写成未 `await` / 未 `async with` 的 `pool = asyncpg.create_pool(...)`，静态检查可能不报错，运行时才抛 `InterfaceError`）；
+  - `infra/db/session.py` 保持零 `fastapi` import，在 `app/api/deps/common.py` 用 `Depends(get_pg_pool)` 组装各 Store，借助 FastAPI 依赖缓存让单次请求内的多个 Store 共享同一个小型临时池，响应结束后自动关闭连接。
+
+## 11. Serverless 多实例并发控制：纯 PG 零 Redis 方案（`backend-patterns.md`）
+
+- FC 3.0 多实例水平扩容下，进程内 `asyncio.Lock` 失效；无需为了并发锁额外引入 Redis，可用 PostgreSQL 原生能力解决两类典型场景：
+  - **同资源防并发重入（快速失败返回 `409 Conflict`）**：在请求主事务中执行 `SELECT pg_try_advisory_xact_lock(hashtext(:key))`；锁自动绑定事务生命周期，无论正常结束、抛异常还是 SSE 客户端提前断连，事务回滚后锁立即释放，绝无死锁或漏释放；
+  - **昂贵外部资源懒创建防重与失效自愈**：在 Repository 内另开**独立短事务**执行 `SELECT ... FOR UPDATE` 行锁 + 双重检查（支持传入 `stale_id` 判定旧资源已失效并重建），创建完成后立即提交释放行锁，避免绑在外层长请求事务上导致其他并发请求长时间阻塞或读不到新 ID。
+
+## 12. 多阶段非 root `Dockerfile` 与 `UV_PYTHON_DOWNLOADS=never`（`deploy-and-cicd.md`）
+
+- 后端镜像采用**两阶段构建 + 非 root 用户**：`builder` 阶段安装锁文件依赖，运行阶段只拷贝 `/app/.venv` 与 `app/`（不带 `uv`、测试代码和部署 SDK），通过 `useradd --create-home --shell /usr/sbin/nologin appuser` + `USER appuser` 降权运行（`--create-home` 确保依赖库有可写 `$HOME`）；
+- `builder` 阶段**必须设置 `UV_PYTHON_DOWNLOADS=never`**，强制 `uv` 使用与运行阶段一致的系统 `/usr/local/bin/python3.14`；否则若 `uv` 自动下载托管 Python 到 `/root/.local/share/uv/python`，拷贝到运行阶段后 `.venv/bin/python` 会变成悬空软链接。
+
+## 13. 阿里云 FC 3.0 与 ACR 个人版部署规范（`deploy-and-cicd.md`）
+
+- **默认纯公网直连数据库（最低复杂度优先）**：`deploy_serverless.py` 不默认绑定 VPC、不做公网/内网 IP 字符串替换，直接原样注入 `Settings` 字段（天然兼容 Neon、Supabase、RDS 公网、ECS 公网等任意数据库，也省去 FC 挂载 ENI 的冷启动开销；建议数据库开启 TLS 并在 DSN 中加 `?sslmode=require`）。仅在明确禁止公网暴露的企业内网数据库场景才按需配置 `vpc_config`；
+- **全代码化 FC 3.0 发布脚本**：`deploy_serverless.py` 同时覆盖首次 `CreateFunction` 与后续 `UpdateFunction`，并自动幂等维护匿名 HTTP 触发器（`ensure_http_trigger`）、SLS 日志与 `InstanceLifecycleConfig(pre_stop=LifecycleHook(handler="pre-stop", timeout=10))`（自定义容器 `handler` 字段必须为非空字符串）；
+- **ACR 个人版凭证与统一 RAM 账号**：ACR 个人版全局仅限 1 个 RAM 子账号且删除旧 RAM 后可能残留名额导致 `SUB_USER_LIMIT_EXCEED`，**切勿依赖 RAM 子账号调 ACR 个人版 `GET /tokens`**；坚持使用**主账号固定密码（`ACR_USERNAME` / `ACR_PASSWORD`）**执行 `docker login`，再配**一个跨项目复用的统一 RAM 子账号**（如 `github-actions-cicd`，授予 `AliyunFCFullAccess`、`AliyunLogFullAccess`，保持只占 1/2 把 AccessKey 留出轮换槽位）调用 FC / SLS API。
+
+## 14. CI / CD 职责拆分双模式（`deploy-and-cicd.md`）
+
+- **轻量快速交付模式（推荐个人与迭代频繁的项目）**：
+  - `ci.yml`：监听 `push: [main]`（可选 `workflow_dispatch`），专注构建后端 Docker 镜像并推送 ACR（打 `:${GITHUB_SHA}` 与 `:latest` 标签，配合 GHA Buildx 缓存约 30s）；
+  - `cd.yml`：仅 `workflow_dispatch`，跳过 Docker 构建，直接还原 `.env` → `alembic upgrade head` → 从 ACR 拉取指定镜像部署 FC 3.0（支持可选入参 `image_tag`，留空默认部署当前分支 commit SHA，约 40s 完成上线或快速回滚），`release.sh` 支持可选 `./deploy/release.sh [image_tag]`；
+- **完整门禁模式（团队协作 / PR 合并前强校验）**：在 `ci.yml` 中跑前后端 lint/format/type-check/test，后端集成测试通过 GitHub Actions `services: postgres:17` 覆盖 `TEST_DATABASE_URL`（见第 7 条），避免触碰生产库或跨洋延迟。
+
+## 15. SSE 断连收尾、可观测精准降噪与前端细节（`backend-patterns.md` / `frontend.md`）
+
+- **SSE 断连取消与 Serverless 宽限窗口（detached-run 模式）**：
+  - Starlette 在客户端断连时通过 `anyio` CancelScope 中断响应生成器，不能直接与 Starlette 并发轮询 `request.is_disconnected()`（会竞争 ASGI `receive()`）；
+  - 可将上游流放入独立 `asyncio.Task` + `asyncio.Queue`，在 consumer `finally` 中触发取消令牌并用 `anyio.CancelScope(shield=True, deadline=...)` 给短暂宽限期，保障取消落库与 `logfire.force_flush()` 在 FC 冻结或连接池关闭前完成，超时再强杀兜底。
+- **可观测双重降噪**：
+  - FastAPI 侧用 `FastAPI(telemetry={"exclude": ...})` 路由白名单，只追踪核心流式/Agent 接口，其余 CRUD 与 `/healthz` 交由 SLS；
+  - 对底层客户端/沙盒产生的高频无意义 `CLIENT` HTTP 子 Span，通过自定义 OpenTelemetry Head `Sampler` 按 `server.address` 后缀直接 `Decision.DROP`，并为 `Sampler` 编写纯单元测试。
+- **前端工程小坑（`frontend.md`）**：
+  - Vue 3 中持有含 ES 私有字段（`#field`）的第三方类实例（如 `@ai-sdk/vue` 的 `Chat`）时，必须使用 `shallowRef` 而非 `ref`，避免 Vue Proxy 破坏私有字段访问；
+  - `package.json` 的 `format` / `format:check` 脚本应同时覆盖 `src/ tests/`（不只 `src/`）。
