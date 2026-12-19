@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { Chat } from '@ai-sdk/vue'
-import { DefaultChatTransport, isToolUIPart, getToolName, type UIMessage } from 'ai'
+import {
+  DefaultChatTransport,
+  getToolName,
+  isToolUIPart,
+  lastAssistantMessageIsCompleteWithToolCalls,
+  type ToolUIPart,
+  type UIMessage,
+} from 'ai'
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { getConversation } from '@/api/conversations'
 import { ApiError, getApiBaseUrl, getStoredToken } from '@/api/http'
@@ -22,6 +29,8 @@ const input = ref('')
 const loadingHistory = ref(true)
 const loadError = ref<string | null>(null)
 const listRef = ref<HTMLElement | null>(null)
+const selectedQuizOptions = ref<Record<string, string>>({})
+const revealedQuizHints = ref<Record<string, boolean>>({})
 
 const messages = computed(() => chat.value?.messages ?? [])
 const status = computed(() => chat.value?.status ?? 'ready')
@@ -32,6 +41,7 @@ function buildChat(initialMessages: UIMessage[]): Chat<UIMessage> {
   return new Chat<UIMessage>({
     id: props.conversationId,
     messages: initialMessages,
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
     transport: new DefaultChatTransport({
       api: `${getApiBaseUrl()}/api/v1/projects/${props.projectId}/conversations/${props.conversationId}/chat`,
       headers: (): Record<string, string> => {
@@ -40,7 +50,12 @@ function buildChat(initialMessages: UIMessage[]): Chat<UIMessage> {
       },
     }),
     onFinish: ({ message }) => {
-      if (!props.sandboxId && message.parts.some((part) => isToolUIPart(part))) {
+      if (
+        !props.sandboxId &&
+        message.parts.some(
+          (part) => isToolUIPart(part) && getToolName(part) !== 'ask_understanding_quiz',
+        )
+      ) {
         emit('sandbox-updated')
       }
     },
@@ -97,8 +112,63 @@ function handleStop() {
 
 type MessagePart = UIMessage['parts'][number]
 
+interface QuizInput {
+  question: string
+  options: string[]
+  hint?: string | null
+}
+
 function isToolPart(part: MessagePart) {
   return isToolUIPart(part)
+}
+
+function isQuizPart(part: MessagePart): part is ToolUIPart {
+  return isToolUIPart(part) && getToolName(part) === 'ask_understanding_quiz'
+}
+
+function parseQuizInput(part: MessagePart): QuizInput | null {
+  if (!isToolUIPart(part) || !part.input || typeof part.input !== 'object') return null
+  const raw = part.input as Record<string, unknown>
+  if (typeof raw.question !== 'string' || !Array.isArray(raw.options)) return null
+  const options = raw.options.filter((item): item is string => typeof item === 'string')
+  const hint = typeof raw.hint === 'string' && raw.hint.trim() ? raw.hint : null
+  return { question: raw.question, options, hint }
+}
+
+function isQuizPending(state: string): boolean {
+  return state === 'input-available' || state === 'approval-requested'
+}
+
+function getQuizSubmittedAnswer(part: MessagePart): string | null {
+  if (!isToolUIPart(part) || !('output' in part) || part.output === undefined) return null
+  if (typeof part.output === 'string') return part.output
+  if (typeof part.output === 'object' && part.output !== null && 'selected' in part.output) {
+    const selected = (part.output as Record<string, unknown>).selected
+    return typeof selected === 'string' ? selected : null
+  }
+  return null
+}
+
+function selectQuizOption(toolCallId: string, option: string) {
+  selectedQuizOptions.value = { ...selectedQuizOptions.value, [toolCallId]: option }
+}
+
+function toggleQuizHint(toolCallId: string) {
+  revealedQuizHints.value = {
+    ...revealedQuizHints.value,
+    [toolCallId]: !revealedQuizHints.value[toolCallId],
+  }
+}
+
+async function submitQuizAnswer(toolCallId: string) {
+  const selected = selectedQuizOptions.value[toolCallId]
+  if (!selected || !chat.value || isBusy.value) return
+  await chat.value.addToolOutput({
+    tool: 'ask_understanding_quiz',
+    toolCallId,
+    output: { selected },
+  })
+  await scrollToBottom()
 }
 
 function toolDisplayName(part: MessagePart): string {
@@ -161,6 +231,65 @@ function formatPayload(value: unknown): string {
             <template v-for="(part, index) in message.parts" :key="`${message.id}-${index}`">
               <div v-if="part.type === 'text' && part.text" class="bubble-text">
                 {{ part.text }}
+              </div>
+              <div
+                v-else-if="isQuizPart(part) && parseQuizInput(part)"
+                class="quiz-card"
+                :class="{ answered: part.state === 'output-available' }"
+              >
+                <div class="quiz-header">
+                  <span class="quiz-title">📝 理解测验</span>
+                  <span class="quiz-badge">
+                    {{
+                      part.state === 'output-available'
+                        ? '已作答'
+                        : isQuizPending(part.state)
+                          ? '待作答'
+                          : '生成中...'
+                    }}
+                  </span>
+                </div>
+                <p class="quiz-question">{{ parseQuizInput(part)!.question }}</p>
+                <div class="quiz-options">
+                  <button
+                    v-for="option in parseQuizInput(part)!.options"
+                    :key="option"
+                    type="button"
+                    class="quiz-option"
+                    :class="{
+                      selected:
+                        part.state === 'output-available'
+                          ? getQuizSubmittedAnswer(part) === option
+                          : selectedQuizOptions[part.toolCallId] === option,
+                    }"
+                    :disabled="!isQuizPending(part.state) || isBusy"
+                    @click="selectQuizOption(part.toolCallId, option)"
+                  >
+                    {{ option }}
+                  </button>
+                </div>
+                <div v-if="parseQuizInput(part)!.hint" class="quiz-hint-wrap">
+                  <button
+                    type="button"
+                    class="hint-toggle"
+                    @click="toggleQuizHint(part.toolCallId)"
+                  >
+                    {{ revealedQuizHints[part.toolCallId] ? '收起提示' : '查看提示' }}
+                  </button>
+                  <p v-if="revealedQuizHints[part.toolCallId]" class="quiz-hint">
+                    💡 {{ parseQuizInput(part)!.hint }}
+                  </p>
+                </div>
+                <div v-if="isQuizPending(part.state)" class="quiz-actions">
+                  <button
+                    type="button"
+                    class="quiz-submit-btn"
+                    :disabled="!selectedQuizOptions[part.toolCallId] || isBusy"
+                    @click="submitQuizAnswer(part.toolCallId)"
+                  >
+                    提交答案
+                  </button>
+                </div>
               </div>
               <details
                 v-else-if="isToolPart(part)"
@@ -395,6 +524,144 @@ function formatPayload(value: unknown): string {
 .tool-pre.error {
   background: #450a0a;
   color: #fecaca;
+}
+
+.quiz-card {
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: #eff6ff;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.quiz-card.answered {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.quiz-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quiz-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e3a8a;
+}
+
+.quiz-card.answered .quiz-title {
+  color: #166534;
+}
+
+.quiz-badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.quiz-card.answered .quiz-badge {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.quiz-question {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #0f172a;
+}
+
+.quiz-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quiz-option {
+  text-align: left;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #0f172a;
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.quiz-option:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.quiz-option.selected {
+  border-color: var(--accent);
+  background: #dbeafe;
+  font-weight: 500;
+}
+
+.quiz-card.answered .quiz-option.selected {
+  border-color: #16a34a;
+  background: #dcfce7;
+  color: #14532d;
+}
+
+.quiz-option:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+
+.quiz-hint-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hint-toggle {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.quiz-hint {
+  margin: 0;
+  font-size: 12px;
+  color: #475569;
+  background: #fff;
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+
+.quiz-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.quiz-submit-btn {
+  padding: 6px 14px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.quiz-submit-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .error-bar {

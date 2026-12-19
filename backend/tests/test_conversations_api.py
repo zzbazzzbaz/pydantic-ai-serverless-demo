@@ -1,9 +1,12 @@
 import asyncio
 import json
+from collections.abc import AsyncIterator
 
 import asyncpg
 import pytest
 from fastapi.testclient import TestClient
+from pydantic_ai.messages import ModelMessage, ToolReturnPart
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from app.agent.agents import get_socratic_agent
@@ -19,7 +22,7 @@ def _extract_streamed_text(sse_body: str) -> str:
         if payload == "[DONE]":
             continue
         event = json.loads(payload)
-        if event.get_project("type") == "text-delta":
+        if event.get("type") == "text-delta":
             chunks.append(event["delta"])
     return "".join(chunks)
 
@@ -111,7 +114,7 @@ def test_streaming_chat_persists_and_replays_history(
     ui_messages = detail.json()["ui_messages"]
     assert [msg["role"] for msg in ui_messages] == ["user", "assistant"]
     assert any(
-        part.get_project("type") == "text" and reply_text in part.get_project("text", "")
+        part.get("type") == "text" and reply_text in part.get("text", "")
         for part in ui_messages[1]["parts"]
     )
 
@@ -152,3 +155,108 @@ async def test_streaming_chat_rejects_concurrent_run_with_409(
             assert resp.status_code == 409
     finally:
         await conn.close()
+
+
+def test_deferred_quiz_tool_suspend_reload_and_resume(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _no_sandbox(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(ConversationService, "_ensure_sandbox", _no_sandbox)
+
+    project_id = _create_project(client, auth_headers, name="HITL 出题项目")
+    conv_resp = client.post(
+        f"/api/v1/projects/{project_id}/conversations",
+        json={"title": "三次握手测验"},
+        headers=auth_headers,
+    )
+    assert conv_resp.status_code == 201
+    conv_id = conv_resp.json()["id"]
+
+    async def fake_quiz_stream(
+        messages: list[ModelMessage], _info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        for msg in messages:
+            for part in msg.parts:
+                if isinstance(part, ToolReturnPart) and part.tool_name == "ask_understanding_quiz":
+                    yield f"答对了！你的选择是：{part.content}"
+                    return
+        yield "来做一道小题检验一下："
+        yield {
+            0: DeltaToolCall(
+                name="ask_understanding_quiz",
+                json_args=json.dumps(
+                    {
+                        "question": "TCP 三次握手为什么需要第三次？",
+                        "options": ["A. 防止旧连接请求失效", "B. 加密传输数据"],
+                        "hint": "想想迟到的 SYN 包到达服务端会发生什么",
+                    },
+                    ensure_ascii=False,
+                ),
+                tool_call_id="call_quiz_1",
+            )
+        }
+
+    with get_socratic_agent().override(model=FunctionModel(stream_function=fake_quiz_stream)):
+        turn1 = client.post(
+            f"/api/v1/projects/{project_id}/conversations/{conv_id}/chat",
+            json={
+                "id": conv_id,
+                "trigger": "submit-message",
+                "messages": [
+                    {
+                        "id": "msg-1",
+                        "role": "user",
+                        "parts": [{"type": "text", "text": "出题考考我"}],
+                    }
+                ],
+            },
+            headers=auth_headers,
+        )
+        assert turn1.status_code == 200
+        assert "来做一道小题检验一下：" in _extract_streamed_text(turn1.text)
+
+        # Simulate page refresh: deferred quiz card must be preserved
+        detail1 = client.get(
+            f"/api/v1/projects/{project_id}/conversations/{conv_id}", headers=auth_headers
+        )
+        assert detail1.status_code == 200
+        ui_messages = detail1.json()["ui_messages"]
+        quiz_parts = [
+            p for p in ui_messages[-1]["parts"] if p.get("type") == "tool-ask_understanding_quiz"
+        ]
+        assert len(quiz_parts) == 1
+        assert quiz_parts[0]["state"] == "approval-requested"
+        assert quiz_parts[0]["toolCallId"] == "call_quiz_1"
+
+        # Simulate frontend chat.addToolOutput(...) submitting user's selected answer
+        quiz_parts[0]["state"] = "output-available"
+        quiz_parts[0]["output"] = {"selected": "A. 防止旧连接请求失效"}
+
+        turn2 = client.post(
+            f"/api/v1/projects/{project_id}/conversations/{conv_id}/chat",
+            json={
+                "id": conv_id,
+                "trigger": "submit-message",
+                "messages": ui_messages,
+            },
+            headers=auth_headers,
+        )
+        assert turn2.status_code == 200
+        resumed_text = _extract_streamed_text(turn2.text)
+        assert "答对了！" in resumed_text
+        assert "A. 防止旧连接请求失效" in resumed_text
+
+    # Verify final persisted history after resume
+    detail2 = client.get(
+        f"/api/v1/projects/{project_id}/conversations/{conv_id}", headers=auth_headers
+    )
+    assert detail2.status_code == 200
+    final_messages = detail2.json()["ui_messages"]
+    assert [m["role"] for m in final_messages] == ["user", "assistant", "assistant"]
+    quiz_part_final = next(
+        p for p in final_messages[1]["parts"] if p.get("type") == "tool-ask_understanding_quiz"
+    )
+    assert quiz_part_final["state"] == "output-available"
+    assert quiz_part_final["output"] == {"selected": "A. 防止旧连接请求失效"}
