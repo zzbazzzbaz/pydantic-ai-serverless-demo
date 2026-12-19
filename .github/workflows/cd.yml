@@ -2,13 +2,17 @@ name: CD
 
 on:
   workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "ACR image tag (leave empty to deploy current commit SHA)"
+        required: false
+        default: ""
 
 concurrency:
   group: cd
   cancel-in-progress: false
 
 env:
-  ALIYUN_REGION: cn-beijing
   ACR_REGISTRY: crpi-nxj18b5xu59246gx.cn-beijing.personal.cr.aliyuncs.com
   ACR_NAMESPACE: socratic-demo-bj
   ACR_REPOSITORY: backend
@@ -29,41 +33,19 @@ jobs:
           umask 077
           printf '%s\n' "$APP_DOTENV" > .env
 
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: docker/login-action@v3
-        with:
-          registry: ${{ env.ACR_REGISTRY }}
-          username: ${{ secrets.ACR_USERNAME }}
-          password: ${{ secrets.ACR_PASSWORD }}
-
-      - name: Build and push image
-        uses: docker/build-push-action@v6
-        with:
-          context: backend
-          file: deploy/Dockerfile
-          platforms: linux/amd64
-          push: true
-          provenance: false
-          sbom: false
-          tags: |
-            ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/${{ env.ACR_REPOSITORY }}:${{ github.sha }}
-            ${{ env.ACR_REGISTRY }}/${{ env.ACR_NAMESPACE }}/${{ env.ACR_REPOSITORY }}:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
       - name: Migrate database
         working-directory: backend
         run: uv run --locked --no-dev alembic upgrade head
 
-      - name: Deploy to FC
+      - name: Deploy ACR image to FC
         env:
           ALIBABA_CLOUD_ACCESS_KEY_ID: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_ID }}
           ALIBABA_CLOUD_ACCESS_KEY_SECRET: ${{ secrets.ALIBABA_CLOUD_ACCESS_KEY_SECRET }}
+          IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
         run: |
           uv run --project backend --locked --no-dev --group deploy \
             python deploy/deploy_serverless.py \
-            "${ACR_REGISTRY}/${ACR_NAMESPACE}/${ACR_REPOSITORY}:${GITHUB_SHA}"
+            "${ACR_REGISTRY}/${ACR_NAMESPACE}/${ACR_REPOSITORY}:${IMAGE_TAG}"
 
       - name: Remove .env
         if: always()
