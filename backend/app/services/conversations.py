@@ -2,6 +2,7 @@ from uuid import UUID, uuid4
 
 import e2b
 from fastapi import Request, Response
+from pydantic_ai import CancellationToken, RunCancelled
 from pydantic_ai.conversation_store import Conversation, ConversationStore
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.workspaces import WorkspaceRef
@@ -12,11 +13,13 @@ from app.agent.agents import get_socratic_agent
 from app.agent.common import get_e2b_client
 from app.agent.prompts.loader import PROMPT_VERSION
 from app.core.exceptions import ConflictError, NotFoundError
+from app.core.streaming import detach_streaming_response
 from app.infra.db.models import Project
 from app.infra.repositories.projects import ProjectRepository
 from app.schemas.conversations import ConversationDetail, ConversationSummary
 
 DEFAULT_CONVERSATION_TITLE = "新对话"
+CHAT_RUN_TIMEOUT_SECONDS = 120.0
 
 
 async def _create_sandbox() -> str:
@@ -69,7 +72,13 @@ class ConversationService:
             "conversation_id": conversation_id,
             "prompt_version": PROMPT_VERSION,
         }
-        return await VercelAIAdapter.dispatch_request(
+        cancellation_token = CancellationToken()
+
+        async def on_cancel(cancelled: RunCancelled) -> None:
+            if cancelled.conversation is not None:
+                await self._conversation_store.save(cancelled.conversation, scope=str(project_id))
+
+        response = await VercelAIAdapter.dispatch_request(
             request,
             agent=get_socratic_agent(),
             sdk_version=6,
@@ -77,6 +86,9 @@ class ConversationService:
             conversation_store=self._conversation_store,
             conversation_scope=str(project_id),
             workspace=workspace,
+            cancellation_token=cancellation_token,
+            timeout=CHAT_RUN_TIMEOUT_SECONDS,
+            on_cancel=on_cancel,
             capabilities=[
                 StepPersistence(
                     store=self._step_store,
@@ -84,6 +96,7 @@ class ConversationService:
             ],
             metadata=metadata,
         )
+        return detach_streaming_response(response, cancellation_token)
 
     async def list_conversations(
         self, user_id: UUID, project_id: UUID

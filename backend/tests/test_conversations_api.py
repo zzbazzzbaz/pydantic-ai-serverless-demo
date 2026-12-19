@@ -1,6 +1,7 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, MutableMapping
+from typing import Any
 
 import asyncpg
 import pytest
@@ -10,6 +11,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls
 from pydantic_ai.models.test import TestModel
 
 from app.agent.agents import get_socratic_agent
+from app.main import app
 from app.services.conversations import ConversationService
 
 
@@ -260,3 +262,182 @@ def test_deferred_quiz_tool_suspend_reload_and_resume(
     )
     assert quiz_part_final["state"] == "output-available"
     assert quiz_part_final["output"] == {"selected": "A. 防止旧连接请求失效"}
+
+
+async def test_step_persistence_records_runs_and_snapshots(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    test_database: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _no_sandbox(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(ConversationService, "_ensure_sandbox", _no_sandbox)
+
+    project_id = _create_project(client, auth_headers, name="步骤持久化项目")
+    conv_resp = client.post(
+        f"/api/v1/projects/{project_id}/conversations",
+        json={"title": "步骤快照测试"},
+        headers=auth_headers,
+    )
+    assert conv_resp.status_code == 201
+    conv_id = conv_resp.json()["id"]
+
+    with get_socratic_agent().override(
+        model=TestModel(call_tools=[], custom_output_text="请先说说 SYN 报文的作用。")
+    ):
+        resp = await asyncio.to_thread(
+            client.post,
+            f"/api/v1/projects/{project_id}/conversations/{conv_id}/chat",
+            json={
+                "id": conv_id,
+                "trigger": "submit-message",
+                "messages": [
+                    {
+                        "id": "msg-1",
+                        "role": "user",
+                        "parts": [{"type": "text", "text": "什么是 SYN 报文？"}],
+                    }
+                ],
+            },
+            headers=auth_headers,
+        )
+    assert resp.status_code == 200
+
+    conn = await asyncpg.connect(test_database)
+    try:
+        runs = await conn.fetch(
+            "SELECT run_id, agent_name FROM step_persistence_runs WHERE agent_name = $1",
+            "socratic_tutor",
+        )
+        assert len(runs) >= 1
+        snapshots = await conn.fetch(
+            "SELECT run_id FROM step_persistence_snapshots WHERE run_id = $1",
+            runs[-1]["run_id"],
+        )
+        assert len(snapshots) >= 1
+    finally:
+        await conn.close()
+
+
+async def test_disconnect_cancellation_saves_partial_and_allows_resume(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _no_sandbox(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(ConversationService, "_ensure_sandbox", _no_sandbox)
+
+    project_id = _create_project(client, auth_headers, name="断连取消项目")
+    conv_resp = client.post(
+        f"/api/v1/projects/{project_id}/conversations",
+        json={"title": "中途打断测试"},
+        headers=auth_headers,
+    )
+    assert conv_resp.status_code == 201
+    conv_id = conv_resp.json()["id"]
+
+    partial_text = "第一段半截回答"
+    first_chunk_sent = asyncio.Event()
+    disconnect_event = asyncio.Event()
+
+    async def slow_stream(_messages: list[ModelMessage], _info: AgentInfo) -> AsyncIterator[str]:
+        yield partial_text
+        await asyncio.sleep(10)
+        yield "不应该被生成出来的尾巴"
+
+    body_bytes = json.dumps(
+        {
+            "id": conv_id,
+            "trigger": "submit-message",
+            "messages": [
+                {
+                    "id": "msg-1",
+                    "role": "user",
+                    "parts": [{"type": "text", "text": "讲讲拥塞控制"}],
+                }
+            ],
+        }
+    ).encode("utf-8")
+
+    request_sent = False
+
+    async def receive() -> dict[str, object]:
+        nonlocal request_sent
+        if not request_sent:
+            request_sent = True
+            return {"type": "http.request", "body": body_bytes, "more_body": False}
+        await disconnect_event.wait()
+        return {"type": "http.disconnect"}
+
+    received_chunks: list[bytes] = []
+
+    async def send(message: MutableMapping[str, Any]) -> None:
+        if message["type"] == "http.response.body":
+            chunk = message.get("body", b"")
+            if isinstance(chunk, bytes) and chunk:
+                received_chunks.append(chunk)
+                if partial_text in b"".join(received_chunks).decode("utf-8", errors="ignore"):
+                    first_chunk_sent.set()
+                    disconnect_event.set()
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": f"/api/v1/projects/{project_id}/conversations/{conv_id}/chat",
+        "raw_path": f"/api/v1/projects/{project_id}/conversations/{conv_id}/chat".encode(),
+        "query_string": b"",
+        "headers": [
+            (b"content-type", b"application/json"),
+            (b"authorization", auth_headers["Authorization"].encode("utf-8")),
+        ],
+        "client": ("127.0.0.1", 12345),
+        "server": ("testserver", 80),
+    }
+
+    with get_socratic_agent().override(model=FunctionModel(stream_function=slow_stream)):
+        await asyncio.wait_for(app(scope, receive, send), timeout=5.0)
+
+    assert first_chunk_sent.is_set()
+
+    # Partial assistant text must be persisted via on_cancel
+    detail = client.get(
+        f"/api/v1/projects/{project_id}/conversations/{conv_id}", headers=auth_headers
+    )
+    assert detail.status_code == 200
+    ui_messages = detail.json()["ui_messages"]
+    assert [m["role"] for m in ui_messages] == ["user", "assistant"]
+    assert any(
+        part.get("type") == "text" and partial_text in part.get("text", "")
+        for part in ui_messages[1]["parts"]
+    )
+
+    # Conversation lock must be released and subsequent turn must resume cleanly
+    resumed_reply = "好的，我们接着上一轮继续讨论慢启动。"
+    with get_socratic_agent().override(
+        model=TestModel(call_tools=[], custom_output_text=resumed_reply)
+    ):
+        next_turn = client.post(
+            f"/api/v1/projects/{project_id}/conversations/{conv_id}/chat",
+            json={
+                "id": conv_id,
+                "trigger": "submit-message",
+                "messages": [
+                    *ui_messages,
+                    {
+                        "id": "msg-2",
+                        "role": "user",
+                        "parts": [{"type": "text", "text": "继续讲慢启动"}],
+                    },
+                ],
+            },
+            headers=auth_headers,
+        )
+    assert next_turn.status_code == 200
+    assert _extract_streamed_text(next_turn.text) == resumed_reply
