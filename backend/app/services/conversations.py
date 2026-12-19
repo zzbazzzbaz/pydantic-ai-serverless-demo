@@ -10,7 +10,7 @@ from pydantic_ai_harness import StepPersistence
 from pydantic_ai_harness.step_persistence import StepStore
 
 from app.agent.agents import get_socratic_agent
-from app.agent.common import get_e2b_client
+from app.agent.common import SANDBOX_TEMPLATE, SANDBOX_TIMEOUT_SECONDS, get_e2b_client
 from app.agent.prompts.loader import PROMPT_VERSION
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.streaming import detach_streaming_response
@@ -24,7 +24,7 @@ CHAT_RUN_TIMEOUT_SECONDS = 120.0
 
 async def _create_sandbox() -> str:
     sandbox = await get_e2b_client().AsyncSandbox.create(
-        template="code-interpreter-v1", timeout=600
+        template=SANDBOX_TEMPLATE, timeout=SANDBOX_TIMEOUT_SECONDS
     )
     return sandbox.sandbox_id
 
@@ -50,7 +50,9 @@ class ConversationService:
         stale_sandbox_id: str | None = None
         if project.sandbox_id:
             try:
-                await get_e2b_client().AsyncSandbox.connect(project.sandbox_id, timeout=600)
+                await get_e2b_client().AsyncSandbox.connect(
+                    project.sandbox_id, timeout=SANDBOX_TIMEOUT_SECONDS
+                )
                 return project.sandbox_id
             except e2b.NotFoundException:
                 stale_sandbox_id = project.sandbox_id
