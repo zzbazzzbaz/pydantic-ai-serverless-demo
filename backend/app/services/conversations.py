@@ -8,6 +8,7 @@ from pydantic_ai.workspaces import WorkspaceRef
 
 from app.agent.agents import get_socratic_agent
 from app.agent.common import get_e2b_client
+from app.agent.prompts.loader import PROMPT_VERSION
 from app.core.exceptions import ConflictError, NotFoundError
 from app.infra.db.models import Project
 from app.infra.repositories.projects import ProjectRepository
@@ -66,6 +67,7 @@ class ConversationService:
                 "user_id": str(user_id),
                 "project_id": str(project_id),
                 "conversation_id": conversation_id,
+                "prompt_version": PROMPT_VERSION,
             },
         )
 

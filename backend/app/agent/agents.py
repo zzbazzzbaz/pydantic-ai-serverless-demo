@@ -4,15 +4,15 @@ from pydantic_ai import Agent, DeferredToolRequests
 from pydantic_ai_harness import Coder
 
 from app.agent.common import get_chat_model, get_e2b_sandbox
-from app.agent.prompts import SYSTEM_PROMPT
-from app.agent.tools import ask_understanding_quiz
+from app.agent.prompts.loader import get_socratic_prompt
+from app.agent.tools.quiz import ask_understanding_quiz
 
 
 @lru_cache
 def get_socratic_agent() -> Agent[object, str | DeferredToolRequests]:
     agent = Agent(
         model=get_chat_model(),
-        instructions=SYSTEM_PROMPT,
+        instructions=get_socratic_prompt(),
         output_type=[str, DeferredToolRequests],
         tools=[ask_understanding_quiz],
         capabilities=[
