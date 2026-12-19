@@ -2,7 +2,7 @@ from collections.abc import AsyncIterator
 from functools import lru_cache
 
 import asyncpg
-from pydantic_ai_harness.conversation_store._postgres import PostgresConversationStore
+from pydantic_ai_harness.conversation_store import PostgresConversationStore
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
