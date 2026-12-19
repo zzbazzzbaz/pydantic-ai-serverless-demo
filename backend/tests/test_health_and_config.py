@@ -2,9 +2,12 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from opentelemetry.sdk.trace.sampling import Decision
+from opentelemetry.trace import SpanKind
 from pydantic import ValidationError
 
 from app.core.config import Settings
+from app.main import _ExcludeSandboxHttpSampler
 
 ENV_EXAMPLE = Path(__file__).resolve().parents[2] / ".env.example"
 
@@ -54,3 +57,34 @@ def test_env_example_matches_settings() -> None:
         key for key in keys if not key.startswith("vite_") and key != "test_database_url"
     }
     assert backend_keys == set(Settings.model_fields)
+
+
+def test_exclude_sandbox_http_sampler() -> None:
+    sampler = _ExcludeSandboxHttpSampler("cn-beijing.sandbox.aliyuncs.com")
+
+    sandbox_res = sampler.should_sample(
+        parent_context=None,
+        trace_id=1,
+        name="POST",
+        kind=SpanKind.CLIENT,
+        attributes={"server.address": "49983-sbx-123.cn-beijing.sandbox.aliyuncs.com"},
+    )
+    assert sandbox_res.decision == Decision.DROP
+
+    llm_res = sampler.should_sample(
+        parent_context=None,
+        trace_id=1,
+        name="chat deepseek-chat",
+        kind=SpanKind.CLIENT,
+        attributes={"server.address": "api.deepseek.com"},
+    )
+    assert llm_res.decision == Decision.RECORD_AND_SAMPLE
+
+    agent_res = sampler.should_sample(
+        parent_context=None,
+        trace_id=1,
+        name="invoke_agent socratic_tutor",
+        kind=SpanKind.INTERNAL,
+        attributes={},
+    )
+    assert agent_res.decision == Decision.RECORD_AND_SAMPLE
